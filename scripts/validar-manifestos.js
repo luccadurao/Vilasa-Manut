@@ -4,9 +4,10 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const { carregarPlataforma } = require('./carregar-sandbox');
+const { conferirCatalogo } = require('./gerar-catalogo-sql');
 const { validarContratoV2 } = require('./contrato-v2');
 
-const CATEGORIAS = new Set(['manutencao', 'producao', 'suprimentos', 'pessoas', 'plataforma']);
+const CATEGORIAS = new Set(['manutencao', 'producao', 'suprimentos', 'pessoas', 'plataforma', 'comercial', 'financeiro']);
 const ESTAGIOS = new Set(['beta', 'estavel', 'descontinuado']);
 const TIPOS_SCRIPT = new Set(['classico', 'esm']);
 
@@ -235,6 +236,41 @@ function blocoInsert(sql, tabela) {
  * @param {Record<string, { permissoes: string[] }>} matriz
  * @returns {string[]}
  */
+function validarCargosDoSeed(sql, matriz) {
+  /** @type {string[]} */
+  const erros = [];
+  const reCargo = new RegExp(`\\('${EMPRESA_1}',\\s*'([^']*)',\\s*'([^']*)',\\s*(true|false)\\)`, 'g');
+  /** @type {Map<string, { nome: string, sistema: boolean }>} */
+  const cargosSql = new Map();
+  let cargo = reCargo.exec(blocoInsert(sql, 'cargos'));
+  while (cargo) {
+    cargosSql.set(cargo[1], { nome: cargo[2], sistema: cargo[3] === 'true' });
+    cargo = reCargo.exec(blocoInsert(sql, 'cargos'));
+  }
+  if (cargosSql.has('operador')) erros.push('Catálogo SQL: o seed não pode ter operador.');
+  for (const codigo of Object.keys(matriz).sort()) {
+    const linha = cargosSql.get(codigo);
+    if (!linha) erros.push(`Catálogo SQL: falta o cargo ${codigo}.`);
+    else if (linha.nome !== NOMES_CARGO[codigo] || !linha.sistema) {
+      erros.push(`Catálogo SQL: nome ou marca de sistema do cargo ${codigo} divergiu.`);
+    }
+  }
+  for (const codigo of cargosSql.keys()) {
+    if (!matriz[codigo]) erros.push(`Catálogo SQL: cargo ${codigo} não está na matriz traduzida.`);
+  }
+  if (!blocoInsert(sql, 'empresas').includes(`'${EMPRESA_1}', 'VILASA', 'Vilasa'`)) {
+    erros.push('Catálogo SQL: a empresa 1 do seed da 0002 não é a VILASA.');
+  }
+  return erros;
+}
+
+/**
+ * Conferência do catálogo literal da 0002 (histórico; o atual é o bloco gerado).
+ * @param {string} sql
+ * @param {any[]} manifestos
+ * @param {Record<string, { permissoes: string[] }>} matriz
+ * @returns {string[]}
+ */
 function validarCatalogoSql(sql, manifestos, matriz) {
   /** @type {string[]} */
   const erros = [];
@@ -394,17 +430,38 @@ function validarMatrizDoTeste(sql, matriz) {
 }
 
 /**
+ * Último testes_NNNN.sql que marca a matriz traduzida (o estado atual).
+ * @param {string} raiz
+ * @returns {string | null}
+ */
+function ultimoTesteComMatriz(raiz) {
+  const pasta = path.join(raiz, 'banco', 'docs');
+  const nomes = fs.readdirSync(pasta).filter((n) => /^testes_\d{4}\.sql$/.test(n)).sort();
+  let achado = null;
+  for (const nome of nomes) {
+    if (fs.readFileSync(path.join(pasta, nome), 'utf8').includes('-- <<matriz-traduzida>>')) achado = nome;
+  }
+  return achado;
+}
+
+/**
+ * O catálogo vale pelo estado final das migrações: o último bloco gerado
+ * (scripts/gerar-catalogo-sql.js) tem que ser igual ao que os manifestos geram,
+ * e o teste SQL mais novo confere a mesma matriz. Os cargos de sistema e a
+ * empresa 1 continuam conferidos no seed da 0002.
  * @param {string} raiz
  */
 function validarCatalogo(raiz) {
   const arquivo = path.join(raiz, 'banco', 'migracoes', '0002_plataforma_empresas_modulos.sql');
-  const teste = path.join(raiz, 'banco', 'docs', 'testes_0002.sql');
   if (!fs.existsSync(arquivo)) return ['Catálogo SQL ausente: banco/migracoes/0002_plataforma_empresas_modulos.sql.'];
-  if (!fs.existsSync(teste)) return ['Falta banco/docs/testes_0002.sql.'];
+  const teste = ultimoTesteComMatriz(raiz);
+  if (!teste) return ['Nenhum banco/docs/testes_NNNN.sql marca a matriz traduzida.'];
   const { Plataforma } = carregarPlataforma(raiz);
   const matriz = Plataforma.permissoes.matrizTraduzida();
-  return validarCatalogoSql(fs.readFileSync(arquivo, 'utf8'), Plataforma.modulos.lista(), matriz)
-    .concat(validarMatrizDoTeste(fs.readFileSync(teste, 'utf8'), matriz));
+  return validarCargosDoSeed(fs.readFileSync(arquivo, 'utf8'), matriz)
+    .concat(conferirCatalogo(raiz))
+    .concat(validarMatrizDoTeste(fs.readFileSync(path.join(raiz, 'banco', 'docs', teste), 'utf8'), matriz)
+      .map((e) => e.replace('testes_0002.sql', teste)));
 }
 
 /**
@@ -468,4 +525,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { validarRegistros, validarRepositorio, validarCatalogoSql, validarMatrizDoTeste, validarCatalogo, fontesDoRepositorio };
+module.exports = { validarRegistros, validarRepositorio, validarCatalogoSql, validarCargosDoSeed, validarMatrizDoTeste, validarCatalogo, fontesDoRepositorio };

@@ -102,7 +102,8 @@
     depende: {},
     scripts: [],
     permissoes: {
-      'relatorios.exportar': 'Exportar e imprimir os relatórios da tela atual'
+      'relatorios.exportar': 'Exportar e imprimir os relatórios da tela atual',
+      'nucleo.todos_locais': 'Ver e lançar em todos os locais da empresa'
     },
     // Contrato v2: o que é da plataforma (empresa, acesso, locais e ativos).
     tabelas: [
@@ -125,9 +126,9 @@
     cargos_padrao: {
       almoxarife: ['relatorios.exportar'],
       pcm: ['relatorios.exportar'],
-      gestor: ['relatorios.exportar'],
-      engenheiro: ['relatorios.exportar'],
-      admin: ['relatorios.exportar']
+      gestor: ['relatorios.exportar', 'nucleo.todos_locais'],
+      engenheiro: ['relatorios.exportar', 'nucleo.todos_locais'],
+      admin: ['relatorios.exportar', 'nucleo.todos_locais']
     },
     acoes_legadas: {
       exportar_relatorios: 'relatorios.exportar'

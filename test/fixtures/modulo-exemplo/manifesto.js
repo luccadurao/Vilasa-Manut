@@ -9,6 +9,7 @@
     obrigatorio: false, depende: { nucleo: '^1.0.0' },
     scripts: [{ src: base + 'fornecedor.js', tipo: 'classico' }],
     permissoes: { 'fornecedor.ver': 'Ver' },
+    cargos_padrao: { admin: ['fornecedor.ver'] },
     tabelas: ['fornecedor_itens'],
     fornece: { 'fornecedor.dados': 'Dados do fornecedor' },
     eventos: { emite: ['fornecedor.pronto'] },
@@ -23,6 +24,7 @@
     obrigatorio: false, depende: { nucleo: '^1.0.0', fornecedor: '^1.0.0' }, opcionais: { ausente: '^1.0.0' },
     scripts: [{ src: base + 'exemplo.js', tipo: 'classico' }],
     permissoes: { 'exemplo.ver': 'Ver' },
+    cargos_padrao: { admin: ['exemplo.ver'] },
     tabelas: ['exemplo_registros'],
     rpcs: ['exemplo_fechar'],
     consome: ['fornecedor.dados', 'ausente.coisa', 'nucleo.locais'],
@@ -44,6 +46,7 @@
     obrigatorio: false, depende: { nucleo: '^1.0.0' },
     scripts: [{ src: base + 'quebrado.js', tipo: 'classico' }],
     permissoes: { 'quebrado.ver': 'Ver' },
+    cargos_padrao: { admin: ['quebrado.ver'] },
     tabelas: [],
     telas: [{ id: 'quebrado', rotulo: 'Quebrado', icone: 'fa-bomb', ordem: 93, permissao: 'quebrado.ver', abrir: 'abrirQuebrado', titulo_relatorio: 'X' }],
     extensoes: { qr: [{ id: 'quebrado_qr', rotulo: 'QR', exige_login: false, funcao: 'qrQuebrado' }] }

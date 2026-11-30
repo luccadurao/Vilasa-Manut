@@ -86,6 +86,9 @@ já existe), comentários, mensagens de commit, títulos e textos de PR, telas.
    - reversão em `reverter/NNNN_assunto_reverter.sql`;
    - teste em `banco/docs/testes_NNNN.sql` (só `SELECT` e asserts, `RAISE` se divergir);
    - toda tabela de negócio tem `empresa_id`, RLS ligado e nenhum grant para `anon`;
+   - catálogo de módulos e permissões só pelo bloco de
+     `node scripts/gerar-catalogo-sql.js` (o validador confere o último bloco);
+     o cargo com tudo é `cargos.todas_permissoes`, nunca o nome `admin` no código;
    - função `SECURITY DEFINER` tem `search_path` vazio e chama
      `app.exigir('<modulo>.<acao>')`. Exceções do portal público, de propósito:
      `resolver_login`, `meu_perfil`, `qr_equipamento`, `lancar_horimetro`.
