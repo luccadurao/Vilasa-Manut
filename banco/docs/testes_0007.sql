@@ -42,6 +42,7 @@ BEGIN
     RAISE EXCEPTION 'modulos.categoria não aceita financeiro';
   END IF;
   IF has_function_privilege('anon', 'public.meu_perfil()', 'EXECUTE')
+     OR has_function_privilege('anon', 'app.local_ok(uuid)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'app.avaliar_permissao(text, text[])', 'EXECUTE') THEN
     RAISE EXCEPTION 'privilégio indevido depois da 0007';
   END IF;
@@ -49,6 +50,9 @@ BEGIN
     RAISE EXCEPTION '0007 não registrada em migracoes_aplicadas';
   END IF;
 
+  -- Daqui em diante os dados podem mudar depois (a empresa tira um par, uma
+  -- migração de catálogo nova muda a matriz): só vale logo depois da 0007.
+  -- pontual:inicio
   -- Empresa criada depois da 0007 recebe os cargos no provisionamento
   -- (skill provisionar-cliente); aqui só a empresa 1 é conferida.
   IF NOT EXISTS (
@@ -192,6 +196,28 @@ BEGIN
       RAISE EXCEPTION 'cargo inexistente passou';
     END IF;
     PERFORM set_config('request.jwt.claim.sub', '', true);
+  ELSE
+    RAISE NOTICE 'testes_0007: sem perfil com login na empresa 1; a parte personificada foi pulada';
   END IF;
+
+  -- Ninguém ganha nem perde "todos os locais": a regra nova (permissão) dá o
+  -- mesmo que a antiga (nome do cargo, 0004) para cada perfil com login.
+  FOR r IN
+    SELECT p.auth_user_id, p.cargos_lista
+    FROM public.perfis_usuarios p
+    WHERE coalesce(p.ativo, true) AND p.auth_user_id IS NOT NULL AND p.empresa_id IS NOT NULL
+  LOOP
+    PERFORM set_config('request.jwt.claim.sub', r.auth_user_id::text, true);
+    v_esperado := EXISTS (
+      SELECT 1 FROM jsonb_array_elements_text(coalesce(r.cargos_lista, '[]'::jsonb)) c
+      WHERE lower(btrim(c)) IN ('admin', 'engenheiro', 'gestor')
+    );
+    IF app.pode('nucleo.todos_locais') IS DISTINCT FROM v_esperado THEN
+      RAISE EXCEPTION 'nucleo.todos_locais mudou para o perfil %: antes %, agora %',
+        r.auth_user_id, v_esperado, app.pode('nucleo.todos_locais');
+    END IF;
+  END LOOP;
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  -- pontual:fim
 END $$;
 SELECT 'testes_0007 ok' AS resultado;

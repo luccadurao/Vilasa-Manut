@@ -383,7 +383,8 @@ async function inicializarSistemaPosLogin() {
   const cargos = obterCargosUsuario(usuarioLogado);
   // Nome do cargo como a empresa cadastrou (meu_perfil); sem ele, o código.
   const nomesDoBanco = (usuarioLogado && usuarioLogado.cargos_nomes) || {};
-  const nomesCargos = cargos.map(c => (nomesDoBanco[c] ? String(nomesDoBanco[c]).split(' ')[0] : c.toUpperCase())).join(' + ');
+  const rotuloDoCodigo = (c) => c.charAt(0).toUpperCase() + c.slice(1);
+  const nomesCargos = cargos.map(c => (nomesDoBanco[c] ? String(nomesDoBanco[c]).split(' ')[0] : rotuloDoCodigo(c))).join(' + ');
 
   const elNome = document.getElementById('headerNomeUsuario');
   const elCargo = document.getElementById('headerCargoUsuario');
@@ -420,7 +421,12 @@ async function montarSeletorDeLocal() {
   const permissoesLocal = listaPermitida.length > 0 ? listaPermitida : ['TODAS'];
 
   // Ver todos os locais é permissão (nucleo.todos_locais), não nome de cargo.
-  const podeTodos = !!(window.Plataforma && Plataforma.permissoes && Plataforma.permissoes.pode('nucleo.todos_locais', usuarioLogado));
+  // Ponte: sessão de banco sem a 0007 (sem cargos_nomes) ainda não traz a
+  // permissão nova na lista; vale o cargos_padrao dos manifestos.
+  const P = window.Plataforma && Plataforma.permissoes ? Plataforma.permissoes : null;
+  const semCatalogoNovo = !!usuarioLogado && usuarioLogado.cargos_nomes === undefined;
+  const podeTodos = !!P && (P.pode('nucleo.todos_locais', usuarioLogado)
+    || (semCatalogoNovo && P.efetivas(obterCargosUsuario(usuarioLogado)).includes('nucleo.todos_locais')));
   const temAcessoGlobal = podeTodos || permissoesLocal.includes('TODAS');
 
   const locaisLiberados = temAcessoGlobal

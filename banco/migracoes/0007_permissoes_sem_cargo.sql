@@ -233,6 +233,10 @@ GRANT EXECUTE ON FUNCTION public.meu_perfil() TO authenticated;
 -- ---------------------------------------------------------------------------
 -- <<catalogo-gerado>>
 -- Gerado por scripts/gerar-catalogo-sql.js a partir dos manifestos. Não edite à mão.
+-- Fotografa as permissões que já existiam, para saber quais são novas.
+DROP TABLE IF EXISTS pg_temp.catalogo_permissoes_antes;
+CREATE TEMP TABLE catalogo_permissoes_antes AS SELECT id FROM public.permissoes;
+
 INSERT INTO public.modulos (id, nome, categoria, obrigatorio, depende, versao_atual, estagio) VALUES
   ('admin', 'Administração', 'plataforma', true, ARRAY['nucleo']::text[], '1.0.0', 'estavel'),
   ('diesel', 'Diesel', 'manutencao', false, ARRAY['frota', 'nucleo']::text[], '1.0.0', 'estavel'),
@@ -275,8 +279,9 @@ INSERT INTO public.permissoes (id, modulo_id, descricao) VALUES
   ('relatorios.exportar', 'nucleo', 'Exportar e imprimir os relatórios da tela atual')
 ON CONFLICT (id) DO UPDATE SET modulo_id = EXCLUDED.modulo_id, descricao = EXCLUDED.descricao;
 
--- Cargos padrão: só acrescenta o par que falta, em toda empresa que tem o cargo.
--- O que a empresa tirou depois continua tirado até uma nova migração de catálogo.
+-- Cargos padrão: o par entra só se a permissão é nova (não existia antes
+-- deste bloco) ou se o cargo ainda não tem par nenhum (cargo recém-criado).
+-- Par que a empresa tirou de propósito não volta numa migração futura.
 INSERT INTO public.cargo_permissoes (empresa_id, cargo_codigo, permissao_id)
 SELECT c.empresa_id, v.cargo, v.permissao
 FROM (VALUES
@@ -360,8 +365,44 @@ FROM (VALUES
   ('pcm', 'relatorios.exportar')
 ) AS v(cargo, permissao)
 JOIN public.cargos c ON c.codigo = v.cargo
+WHERE v.permissao NOT IN (SELECT id FROM pg_temp.catalogo_permissoes_antes)
+   OR NOT EXISTS (
+     SELECT 1 FROM public.cargo_permissoes x
+     WHERE x.empresa_id = c.empresa_id AND x.cargo_codigo = c.codigo
+   )
 ON CONFLICT (empresa_id, cargo_codigo, permissao_id) DO NOTHING;
+
+DROP TABLE IF EXISTS pg_temp.catalogo_permissoes_antes;
 -- <<fim-catalogo-gerado>>
+
+-- ---------------------------------------------------------------------------
+-- 7. Só na primeira aplicação: quem via todos os locais pelo NOME do cargo
+--    (engenheiro, gestor) numa empresa sem a linha do cargo em cargos ganha a
+--    linha e só o par nucleo.todos_locais. Nada além do acesso que já tinha.
+--    Na empresa 1 os cargos já existem (0002) e isto não muda nada.
+-- ---------------------------------------------------------------------------
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.migracoes_aplicadas WHERE arquivo = '0007_permissoes_sem_cargo.sql') THEN
+    INSERT INTO public.cargos (empresa_id, codigo, nome, sistema)
+    SELECT DISTINCT p.empresa_id, lower(btrim(c)),
+      CASE lower(btrim(c)) WHEN 'engenheiro' THEN 'Engenheiro de Manutenção' ELSE 'Gestor / Diretoria' END,
+      true
+    FROM public.perfis_usuarios p
+    CROSS JOIN LATERAL jsonb_array_elements_text(coalesce(p.cargos_lista, '[]'::jsonb)) c
+    WHERE p.empresa_id IS NOT NULL
+      AND lower(btrim(c)) IN ('engenheiro', 'gestor')
+      AND NOT EXISTS (
+        SELECT 1 FROM public.cargos x WHERE x.empresa_id = p.empresa_id AND x.codigo = lower(btrim(c))
+      )
+    ON CONFLICT (empresa_id, codigo) DO NOTHING;
+
+    INSERT INTO public.cargo_permissoes (empresa_id, cargo_codigo, permissao_id)
+    SELECT c.empresa_id, c.codigo, 'nucleo.todos_locais'
+    FROM public.cargos c
+    WHERE c.codigo IN ('engenheiro', 'gestor')
+    ON CONFLICT (empresa_id, cargo_codigo, permissao_id) DO NOTHING;
+  END IF;
+END $$;
 
 -- ---------------------------------------------------------------------------
 -- Registro
