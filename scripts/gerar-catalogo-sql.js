@@ -68,7 +68,7 @@ function gerarCatalogoSql(manifestos) {
     '-- Gerado por scripts/gerar-catalogo-sql.js a partir dos manifestos. Não edite à mão.',
     '-- Fotografa as permissões que já existiam, para saber quais são novas.',
     'DROP TABLE IF EXISTS pg_temp.catalogo_permissoes_antes;',
-    'CREATE TEMP TABLE catalogo_permissoes_antes AS SELECT id FROM public.permissoes;',
+    'CREATE TEMP TABLE catalogo_permissoes_antes ON COMMIT DROP AS SELECT id FROM public.permissoes;',
     '',
     'INSERT INTO public.modulos (id, nome, categoria, obrigatorio, depende, versao_atual, estagio) VALUES',
     linhasModulos.join(',\n'),
