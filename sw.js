@@ -24,7 +24,7 @@ const CHAVE_MODULOS = './nucleo/precache-modulos.json';
 const ARQUIVOS_NUCLEO = [
   './', './index.html', './qr.html', './manifest.webmanifest',
   './config.js', './core.js', './offline_sync.js',
-  './nucleo/versao.js', './nucleo/produto.js', './nucleo/base.js', './nucleo/resolver.js', './nucleo/permissoes.js', './nucleo/sessao.js', './nucleo/telas.js', './nucleo/marca.js', './nucleo/carregador.js', './nucleo/termos.js', './nucleo/nucleo.js', './nucleo/contexto.js', './nucleo/ctx.js', './nucleo/qr.js', './nucleo/ativos.js', './nucleo/manifestos.js', './nucleo/globais.js', './nucleo/tipos.js',
+  './nucleo/versao.js', './nucleo/produto.js', './nucleo/base.js', './nucleo/resolver.js', './nucleo/permissoes.js', './nucleo/sessao.js', './nucleo/telas.js', './nucleo/marca.js', './nucleo/carregador.js', './nucleo/termos.js', './nucleo/formatar.js', './nucleo/nucleo.js', './nucleo/contexto.js', './nucleo/ctx.js', './nucleo/qr.js', './nucleo/ativos.js', './nucleo/manifestos.js', './nucleo/globais.js', './nucleo/tipos.js',
   './modulos/indice.js',
   // Um manifesto por módulo do índice: módulo novo não mexe aqui.
   ...(self.PLATAFORMA_MODULOS || []).map((/** @type {string} */ id) => `./modulos/${id}/manifesto.js`),

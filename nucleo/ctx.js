@@ -160,8 +160,12 @@
       contexto: Object.freeze({
         get usuario() { return copiaCongelada(root.usuarioLogado || null); },
         get empresa() { return copiaCongelada((root.usuarioLogado && root.usuarioLogado.empresa) || null); },
-        get localAtivoId() { return root.localAtivoId; }
+        get localAtivoId() { return root.localAtivoId; },
+        get local() { return P.contexto ? P.contexto.local : Object.freeze({ ativoId: root.localAtivoId, permitidos: Object.freeze([]) }); },
+        get modulos() { return P.contexto ? P.contexto.modulos : Object.freeze([]); }
       }),
+      // Data, moeda e número pela empresa da sessão (nunca 'pt-BR' fixo).
+      formatar: P.formatar,
       config,
       avisos,
       eventos: Object.freeze({

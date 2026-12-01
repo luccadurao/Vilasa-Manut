@@ -55,6 +55,7 @@ function podeExecutarAcao(acao, exibirAlerta = false) {
 
 // Escapa texto vindo do banco/digitado antes de colocar em HTML (evita código malicioso na tela e nos relatórios).
 function esc(v) {
+  if (window.Plataforma && Plataforma.util) return Plataforma.util.esc(v);
   return String(v == null ? '' : v)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');

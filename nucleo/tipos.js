@@ -118,6 +118,25 @@
  */
 
 /**
+ * Formatação pela empresa da sessão (nucleo/formatar.js). Valor vazio vira "—".
+ * @typedef {Object} ApiFormatar
+ * @property {(valor: unknown, usuario?: any) => string} data
+ * @property {(valor: unknown, usuario?: any) => string} hora
+ * @property {(valor: unknown, usuario?: any) => string} dataHora
+ * @property {(valor: unknown, usuario?: any) => string} moeda
+ * @property {(valor: unknown, casas?: number, usuario?: any) => string} numero
+ * @property {(valor: unknown) => string} documento CPF/CNPJ com máscara
+ * @property {(usuario?: any) => { locale: string, moeda: string, fuso: string }} regional
+ */
+
+/**
+ * Utilitários comuns (nucleo/formatar.js).
+ * @typedef {Object} ApiUtil
+ * @property {(v: unknown) => string} esc texto seguro para HTML
+ * @property {(montar: (de: number, ate: number) => any, tamanho?: number) => Promise<any[]>} paginar
+ */
+
+/**
  * O que o módulo entrega ao núcleo por Plataforma.definirModulo.
  * As funções de telas/relatorios/qr têm o mesmo nome citado no manifesto.
  * @typedef {Object} ImplementacaoModulo
@@ -139,7 +158,8 @@
  * @property {(permissao: string) => boolean} pode
  * @property {(chave: string) => string} termo
  * @property {{ nome: () => string, prefixoArquivo: () => string }} marca
- * @property {{ readonly usuario: any, readonly empresa: any, readonly localAtivoId: string }} contexto
+ * @property {{ readonly usuario: any, readonly empresa: any, readonly localAtivoId: string, readonly local: { ativoId: string, permitidos: readonly string[] }, readonly modulos: readonly string[] }} contexto
+ * @property {ApiFormatar} formatar data, hora, moeda, número e documento pela empresa da sessão
  * @property {Readonly<Record<string, any>>} config
  * @property {{ emitir: (nome: string, dados?: any) => void, ouvir: (nome: string, fn: (dados?: any) => void) => () => void }} eventos
  * @property {(nome: string) => any} servico
@@ -323,6 +343,11 @@
  * @property {(nome: string, valor: any) => void} definir
  * @property {any} usuario
  * @property {string} localAtivoId
+ * @property {any} empresa empresa da sessão com locale, moeda e fuso preenchidos (null sem login)
+ * @property {{ ativoId: string, permitidos: readonly string[] }} local
+ * @property {readonly string[]} modulos ids dos módulos ligados
+ * @property {boolean} online
+ * @property {string | null} versaoApp
  * @property {() => string[]} campos
  */
 
@@ -338,6 +363,8 @@
  * @property {(id: string, impl: ImplementacaoModulo) => void} definirModulo
  * @property {{ URL_BASE: string, urlCanonica: (id: string) => string, lerUrl: (search: string) => { id: string, etiquetaAntiga: boolean, mensagem: string, tag: string, nome: string, un: string } }} qr
  * @property {TermoFn} termo
+ * @property {ApiFormatar} formatar
+ * @property {ApiUtil} util
  * @property {ApiContexto} [contexto]
  * @property {ApiMarca} marca
  */

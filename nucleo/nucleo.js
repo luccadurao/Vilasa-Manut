@@ -23,7 +23,8 @@
   // do que publicar um Plataforma com buraco que quebra longe da causa.
   const SINAL_DE_CADA_PARTE = {
     base: 'registrar', resolver: 'resolver', permissoes: 'pode', sessao: 'lerSessao',
-    telas: 'abrirTela', marca: 'urlCanonica', carregador: 'carregar', termos: 'lerTermo'
+    telas: 'abrirTela', marca: 'urlCanonica', carregador: 'carregar', termos: 'lerTermo',
+    formatar: 'esc'
   };
   for (const [parte, funcao] of Object.entries(SINAL_DE_CADA_PARTE)) {
     if (typeof N[funcao] !== 'function') {
@@ -184,7 +185,9 @@
     definirModulo,
     qr: { get URL_BASE() { return urlBaseQr(); }, urlCanonica, lerUrl: lerUrlQr },
     marca: { nome: nomeDaMarca, prefixoArquivo, site: siteAtual, aplicar: aplicarMarca },
-    termo
+    termo,
+    formatar: N.formatarApi,
+    util: N.utilApi
   };
 
   root.Plataforma = api;
