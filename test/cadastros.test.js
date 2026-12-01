@@ -22,7 +22,11 @@ function bancoFalso(tabelas) {
     from(tabela) {
       const consulta = {
         select() { return consulta; },
-        order() { return Promise.resolve({ data: (tabelas[tabela] || []).slice(), error: null }); },
+        order() {
+          const todas = (tabelas[tabela] || []).slice();
+          const r = Promise.resolve({ data: todas, error: null });
+          return Object.assign(r, { range: (de, ate) => Promise.resolve({ data: todas.slice(de, ate + 1), error: null }) });
+        },
         insert(linhas) {
           gravacoes.push({ tabela, op: 'insert', linhas });
           return { select: () => ({ maybeSingle: () => Promise.resolve({ data: linhas[0], error: null }) }) };
@@ -123,4 +127,17 @@ test('termos dos cadastros têm padrão genérico e a empresa pode renomear', ()
   assert.equal(Plataforma.termo('pessoa.plural'), 'Pessoas');
   sandbox.usuarioLogado.empresa.termos = { 'pessoa.plural': 'Colaboradores' };
   assert.equal(Plataforma.termo('pessoa.plural'), 'Colaboradores');
+});
+
+test('alteração barrada em silêncio pelo banco (0 linhas) não diz "Salvo"', async () => {
+  const { sandbox, Plataforma } = abrir(['nucleo.cadastros.ver', 'nucleo.cadastros.editar']);
+  sandbox.db = { from: () => ({ update: () => ({ eq: () => ({ select: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: null }) }) }) }) }) };
+  await assert.rejects(() => Plataforma.cadastros.gravar('pessoas', { ativo: false }, '9'), /Nada foi gravado/);
+});
+
+test('lista paginada passa de 1000 linhas', async () => {
+  const muitas = Array.from({ length: 2500 }, (_, i) => ({ id: String(i), nome: 'P' + i, ativo: true }));
+  const { impl } = abrir(['nucleo.cadastros.ver'], { pessoas: muitas });
+  const lista = await impl.servicos['nucleo.pessoas']();
+  assert.equal(lista.length, 2500);
 });

@@ -49,7 +49,7 @@
       tabela: 'pessoas', cache: 'cad_pessoas', termo: 'pessoa.plural', ordem: 'nome',
       campos: [
         { chave: 'nome', rotulo: 'Nome', obrigatorio: true },
-        { chave: 'documento', rotulo: 'CPF/CNPJ', tipo: 'documento' },
+        { chave: 'documento', rotulo: 'Documento', tipo: 'documento' },
         { chave: 'matricula', rotulo: 'Matrícula' },
         { chave: 'email', rotulo: 'E-mail', tipo: 'email' },
         { chave: 'telefone', rotulo: 'Telefone' }
@@ -60,7 +60,7 @@
       tabela: 'parceiros', cache: 'cad_parceiros', termo: 'parceiro.plural', ordem: 'nome',
       campos: [
         { chave: 'nome', rotulo: 'Nome', obrigatorio: true },
-        { chave: 'documento', rotulo: 'CPF/CNPJ', tipo: 'documento' },
+        { chave: 'documento', rotulo: 'Documento', tipo: 'documento' },
         { chave: 'tipos', rotulo: 'Tipo', tipo: 'tipos', obrigatorio: true },
         { chave: 'contato', rotulo: 'Contato' },
         { chave: 'email', rotulo: 'E-mail', tipo: 'email' },
@@ -149,7 +149,12 @@
   async function listarCadastro(entidade, opcoes) {
     const def = ENTIDADES[entidade];
     if (!def) throw new Error(`Cadastro "${entidade}" não existe.`);
-    const linhas = await lerComCache(def.cache, () => cliente().from(def.tabela).select('*').order(def.ordem));
+    // Paginado: o Supabase corta em 1000 linhas por consulta.
+    const linhas = await lerComCache(def.cache, async () => ({
+      data: await N.paginar((/** @type {number} */ de, /** @type {number} */ ate) =>
+        cliente().from(def.tabela).select('*').order(def.ordem).range(de, ate)),
+      error: null
+    }));
     return opcoes && opcoes.inativos ? linhas : linhas.filter((l) => l && l.ativo !== false);
   }
 
@@ -237,7 +242,9 @@
       if (/duplicate key|unique/i.test(msg)) throw new Error('Já existe um cadastro com esse código ou sigla.');
       throw new Error(msg);
     }
-    return r ? r.data : null;
+    // RLS barrou em silêncio (0 linhas): não dizer "Salvo".
+    if (!r || !r.data) throw new Error('Nada foi gravado: sem permissão ou cadastro não encontrado.');
+    return r.data;
   }
 
   // --------------------------------------------------------------------------
@@ -276,7 +283,8 @@
    */
   function htmlCampo(campo, atual) {
     const nome = esc(campo.chave);
-    const rotulo = `${esc(campo.rotulo)}${campo.obrigatorio ? ' *' : ''}`;
+    const texto = campo.tipo === 'documento' ? termo('documento') : campo.rotulo;
+    const rotulo = `${esc(texto)}${campo.obrigatorio ? ' *' : ''}`;
     const base = 'w-full bg-white border border-slate-300 rounded-lg p-2 text-sm';
     if (campo.tipo === 'tipos') {
       const marcados = Array.isArray(atual) ? atual : [];
@@ -284,7 +292,18 @@
         `<label class="mr-3"><input type="checkbox" data-tipo="${esc(t)}" ${marcados.includes(t) ? 'checked' : ''}> ${esc(t)}</label>`).join('')}</fieldset>`;
     }
     if (campo.tipo === 'pai') {
-      const opcoes = estado.linhas.filter((l) => l.ativo !== false && (!estado.editando || l.id !== estado.editando.id));
+      // Nem o próprio nem os que estão dentro dele (evita ciclo A→B→A).
+      const proibidos = new Set();
+      if (estado.editando && estado.editando.id) {
+        proibidos.add(estado.editando.id);
+        for (let mudou = true; mudou;) {
+          mudou = false;
+          for (const l of estado.linhas) {
+            if (l.pai_id && proibidos.has(l.pai_id) && !proibidos.has(l.id)) { proibidos.add(l.id); mudou = true; }
+          }
+        }
+      }
+      const opcoes = estado.linhas.filter((l) => l.ativo !== false && !proibidos.has(l.id));
       return `<label class="block text-xs font-bold text-slate-600">${rotulo}<select name="${nome}" class="${base}"><option value="">—</option>${opcoes.map((o) =>
         `<option value="${esc(o.id)}" ${atual === o.id ? 'selected' : ''}>${esc(o.codigo)} - ${esc(o.nome)}</option>`).join('')}</select></label>`;
     }
@@ -335,14 +354,34 @@
     const editar = pode('nucleo.cadastros.editar');
     const abas = Object.keys(ENTIDADES).map((id) =>
       `<button data-cad="aba" data-aba="${esc(id)}" class="px-3 py-1.5 rounded-xl text-xs font-black ${estado.aba === id ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'}">${esc(termo(ENTIDADES[id].termo))}</button>`).join('');
+    sec.innerHTML = htmlTela(def, editar, abas);
+    desenharLinhas();
+    ligarEventos(sec);
+  }
+
+  /** Só o corpo da tabela (busca e filtro não trocam o campo nem o formulário). */
+  function desenharLinhas() {
+    const sec = secao();
+    const corpoTabela = sec && typeof sec.querySelector === 'function' ? sec.querySelector('[data-cad="linhas"]') : null;
+    if (!corpoTabela) return;
+    const def = ENTIDADES[estado.aba];
+    const editar = pode('nucleo.cadastros.editar');
     const linhas = linhasFiltradas();
-    const corpo = linhas.length ? linhas.map((l) => `<tr class="border-t border-slate-200 ${l.ativo === false ? 'opacity-50' : ''}">
+    corpoTabela.innerHTML = linhas.length ? linhas.map((l) => `<tr class="border-t border-slate-200 ${l.ativo === false ? 'opacity-50' : ''}">
         ${def.colunas.map((c) => `<td class="p-2">${esc(valorNaLista(l, c))}</td>`).join('')}
         <td class="p-2 text-right whitespace-nowrap">${editar ? `
           <button data-cad="editar" data-id="${esc(l.id)}" class="text-xs font-bold text-blue-700">Editar</button>
           <button data-cad="ativo" data-id="${esc(l.id)}" class="text-xs font-bold ${l.ativo === false ? 'text-emerald-700' : 'text-rose-700'} ml-2">${l.ativo === false ? 'Reativar' : 'Inativar'}</button>` : ''}</td>
       </tr>`).join('') : `<tr><td class="p-3 text-slate-500 text-sm" colspan="${def.colunas.length + 1}">Nada cadastrado.</td></tr>`;
-    sec.innerHTML = `<div class="space-y-4">
+  }
+
+  /**
+   * @param {EntidadeCadastro} def
+   * @param {boolean} editar
+   * @param {string} abas
+   */
+  function htmlTela(def, editar, abas) {
+    return `<div class="space-y-4">
       <div class="bg-slate-950 text-white p-4 rounded-2xl flex flex-wrap items-center justify-between gap-3">
         <h2 class="text-lg font-black">Cadastros</h2>
         <div class="flex flex-wrap gap-1.5">${abas}</div>
@@ -356,11 +395,10 @@
       ${htmlFormulario()}
       <div class="overflow-x-auto bg-white rounded-xl border border-slate-200">
         <table class="w-full text-sm"><thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr>
-          ${def.colunas.map((c) => `<th class="p-2 text-left">${esc((def.campos.find((x) => x.chave === c) || { rotulo: c }).rotulo)}</th>`).join('')}<th></th>
-        </tr></thead><tbody>${corpo}</tbody></table>
+          ${def.colunas.map((c) => `<th class="p-2 text-left">${esc(c === 'documento' ? termo('documento') : (def.campos.find((x) => x.chave === c) || { rotulo: c }).rotulo)}</th>`).join('')}<th></th>
+        </tr></thead><tbody data-cad="linhas"></tbody></table>
       </div>
     </div>`;
-    ligarEventos(sec);
   }
 
   /**
@@ -399,16 +437,13 @@
     sec.addEventListener('input', (/** @type {any} */ ev) => {
       if (ev.target && ev.target.getAttribute && ev.target.getAttribute('data-cad') === 'busca') {
         estado.busca = ev.target.value;
-        const pos = ev.target.selectionStart;
-        desenhar();
-        const campo = sec.querySelector('[data-cad="busca"]');
-        if (campo) { campo.focus(); try { campo.setSelectionRange(pos, pos); } catch (e) { /* ignora */ } }
+        desenharLinhas();
       }
     });
     sec.addEventListener('change', (/** @type {any} */ ev) => {
       if (ev.target && ev.target.getAttribute && ev.target.getAttribute('data-cad') === 'inativos') {
         estado.inativos = !!ev.target.checked;
-        desenhar();
+        desenharLinhas();
       }
     });
     sec.addEventListener('submit', (/** @type {any} */ ev) => {
@@ -423,6 +458,13 @@
    */
   async function salvarFormulario(form) {
     const { registro, erros } = montarRegistro(estado.aba, valoresDoFormulario(form), estado.extras);
+    // Extras que a tela não mostra (campo inativado, chave de outro módulo) ficam.
+    const anteriores = estado.editando && estado.editando.extras && typeof estado.editando.extras === 'object' ? estado.editando.extras : {};
+    const daTela = new Set(estado.extras.map((/** @type {any} */ c) => c.chave));
+    /** @type {Record<string, any>} */
+    const mantidos = {};
+    for (const [k, v] of Object.entries(anteriores)) if (!daTela.has(k)) mantidos[k] = v;
+    registro.extras = Object.assign(mantidos, registro.extras);
     if (erros.length) { estado.mensagem = erros.join(' '); desenhar(); return; }
     try {
       const id = estado.editando && estado.editando.id ? String(estado.editando.id) : null;
@@ -452,15 +494,21 @@
     }
   }
 
+  let geracao = 0;
   async function carregarAba() {
+    const minha = ++geracao;
+    const aba = estado.aba;
     try {
       const [linhas, extras] = await Promise.all([
-        listarCadastro(estado.aba, { inativos: true }),
-        camposExtras(estado.aba)
+        listarCadastro(aba, { inativos: true }),
+        camposExtras(aba)
       ]);
+      // Outra aba foi pedida no meio: esta resposta não vale mais.
+      if (minha !== geracao || aba !== estado.aba) return;
       estado.linhas = linhas;
       estado.extras = extras;
     } catch (e) {
+      if (minha !== geracao || aba !== estado.aba) return;
       estado.linhas = [];
       estado.extras = [];
       estado.mensagem = `Não consegui ler: ${/** @type {Error} */ (e).message || e}`;

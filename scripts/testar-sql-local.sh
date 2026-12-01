@@ -234,6 +234,30 @@ sql -1 <<'SQL'
 INSERT INTO public.pessoas (id, empresa_id, nome)
 VALUES ('a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1', '00000000-0000-4000-8000-0000000000aa', 'PESSOA DE OUTRA EMPRESA')
 ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.centros_custo (id, empresa_id, codigo, nome)
+VALUES ('a2a2a2a2-a2a2-4a2a-8a2a-a2a2a2a2a2a2', '00000000-0000-4000-8000-0000000000aa', 'CC-OUTRA', 'CENTRO DE OUTRA EMPRESA')
+ON CONFLICT (id) DO NOTHING;
+-- Ligação entre empresas é recusada pela FK composta.
+DO $$
+BEGIN
+  BEGIN
+    INSERT INTO public.centros_custo (empresa_id, codigo, nome, pai_id)
+    VALUES ('00000000-0000-0000-0000-000000000001', 'CC-INVASOR', 'X', 'a2a2a2a2-a2a2-4a2a-8a2a-a2a2a2a2a2a2');
+    RAISE EXCEPTION 'centro de custo apontou para pai de outra empresa';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+  BEGIN
+    UPDATE public.perfis_usuarios SET pessoa_id = 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1'
+    WHERE id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    RAISE EXCEPTION 'perfil da empresa 1 apontou para pessoa de outra empresa';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+  BEGIN
+    UPDATE public.empresas SET fuso = 'Lua/Base' WHERE id = '00000000-0000-0000-0000-000000000001';
+    RAISE EXCEPTION 'fuso desconhecido foi aceito';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+END $$;
 SQL
 sql -1 <<'SQL'
 SELECT set_config('request.jwt.claim.sub', '33333333-3333-4333-8333-333333333333', true);
@@ -258,6 +282,15 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   BEGIN
+    UPDATE public.pessoas SET empresa_id = '00000000-0000-4000-8000-0000000000aa'
+    WHERE id = 'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2';
+    RAISE EXCEPTION 'admin moveu pessoa para outra empresa';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  IF EXISTS (SELECT 1 FROM public.centros_custo WHERE empresa_id <> '00000000-0000-0000-0000-000000000001') THEN
+    RAISE EXCEPTION 'admin enxergou centro de custo de outra empresa';
+  END IF;
+  BEGIN
     DELETE FROM public.pessoas WHERE id = 'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2';
     RAISE EXCEPTION 'apagar pessoa pelo app precisava ser recusado';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
@@ -268,10 +301,14 @@ sql -1 <<'SQL'
 SELECT set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', true);
 SET LOCAL ROLE authenticated;
 DO $$
+DECLARE
+  t text;
+  n integer;
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.pessoas) THEN
-    RAISE EXCEPTION 'mecânico sem nucleo.cadastros.ver leu pessoas';
-  END IF;
+  FOREACH t IN ARRAY ARRAY['pessoas', 'parceiros', 'centros_custo', 'unidades_medida', 'campos_extras'] LOOP
+    EXECUTE format('SELECT count(*) FROM public.%I', t) INTO n;
+    IF n > 0 THEN RAISE EXCEPTION 'mecânico sem nucleo.cadastros.ver leu %', t; END IF;
+  END LOOP;
   BEGIN
     INSERT INTO public.pessoas (nome) VALUES ('SEM PERMISSAO');
     RAISE EXCEPTION 'mecânico sem nucleo.cadastros.editar gravou pessoa';
@@ -282,10 +319,16 @@ SQL
 sql -1 <<'SQL'
 SET LOCAL ROLE anon;
 DO $$
+DECLARE
+  t text;
 BEGIN
-  PERFORM 1 FROM public.pessoas;
-  RAISE EXCEPTION 'anon leu pessoas';
-EXCEPTION WHEN insufficient_privilege THEN NULL;
+  FOREACH t IN ARRAY ARRAY['pessoas', 'parceiros', 'centros_custo', 'unidades_medida', 'campos_extras'] LOOP
+    BEGIN
+      EXECUTE format('SELECT 1 FROM public.%I LIMIT 1', t);
+      RAISE EXCEPTION 'anon leu %', t;
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+  END LOOP;
 END $$;
 SQL
 fi
@@ -298,8 +341,9 @@ if [ -z "$reversao" ]; then
   exit 1
 fi
 echo "   reverte (duas vezes)"
-sql -1 -f "$reversao"
-sql -1 -f "$reversao"
+# Reversão que apaga dados pede confirmação explícita (app.reverter_apaga_dados).
+{ echo "SET LOCAL app.reverter_apaga_dados = 'sim';"; cat "$reversao"; } | sql -1
+{ echo "SET LOCAL app.reverter_apaga_dados = 'sim';"; cat "$reversao"; } | sql -1
 conferencia="$raiz/banco/docs/reverter_$(numero_de "$ultima").sql"
 if [ -f "$conferencia" ]; then
   echo "   confere $(basename "$conferencia")"

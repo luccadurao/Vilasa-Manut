@@ -48,6 +48,24 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+-- Fuso só de um nome que o Postgres conhece (fuso inválido quebraria a tela).
+CREATE OR REPLACE FUNCTION app.validar_fuso_empresa()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path TO ''
+AS $function$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names WHERE name = NEW.fuso) THEN
+    RAISE EXCEPTION 'Fuso desconhecido: %', NEW.fuso USING ERRCODE = '22023';
+  END IF;
+  RETURN NEW;
+END
+$function$;
+REVOKE ALL ON FUNCTION app.validar_fuso_empresa() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS empresas_validar_fuso ON public.empresas;
+CREATE TRIGGER empresas_validar_fuso BEFORE INSERT OR UPDATE OF fuso ON public.empresas
+  FOR EACH ROW EXECUTE FUNCTION app.validar_fuso_empresa();
+
 -- ---------------------------------------------------------------------------
 -- 2. Cadastros.
 -- ---------------------------------------------------------------------------
@@ -138,8 +156,10 @@ BEGIN
     ('pessoas', 'pessoas_empresa_id_fkey', 'FOREIGN KEY (empresa_id) REFERENCES public.empresas(id) ON DELETE CASCADE'),
     ('pessoas', 'pessoas_empresa_id_id_key', 'UNIQUE (empresa_id, id)'),
     ('pessoas', 'pessoas_nome_chk', 'CHECK (btrim(nome) <> '''')'),
+    ('pessoas', 'pessoas_matricula_key', 'UNIQUE (empresa_id, matricula)'),
     ('parceiros', 'parceiros_empresa_id_fkey', 'FOREIGN KEY (empresa_id) REFERENCES public.empresas(id) ON DELETE CASCADE'),
     ('parceiros', 'parceiros_nome_chk', 'CHECK (btrim(nome) <> '''')'),
+    ('parceiros', 'parceiros_documento_key', 'UNIQUE (empresa_id, documento)'),
     ('parceiros', 'parceiros_tipos_chk', 'CHECK (cardinality(tipos) >= 1 AND tipos <@ ARRAY[''cliente'', ''fornecedor'', ''prestador'']::text[])'),
     ('centros_custo', 'centros_custo_empresa_id_fkey', 'FOREIGN KEY (empresa_id) REFERENCES public.empresas(id) ON DELETE CASCADE'),
     ('centros_custo', 'centros_custo_empresa_id_id_key', 'UNIQUE (empresa_id, id)'),
@@ -165,11 +185,7 @@ BEGIN
   END LOOP;
 END $$;
 
-CREATE INDEX IF NOT EXISTS pessoas_empresa_id_idx ON public.pessoas (empresa_id);
 CREATE INDEX IF NOT EXISTS parceiros_empresa_id_idx ON public.parceiros (empresa_id);
-CREATE INDEX IF NOT EXISTS centros_custo_empresa_id_idx ON public.centros_custo (empresa_id);
-CREATE INDEX IF NOT EXISTS unidades_medida_empresa_id_idx ON public.unidades_medida (empresa_id);
-CREATE INDEX IF NOT EXISTS campos_extras_empresa_id_idx ON public.campos_extras (empresa_id);
 CREATE INDEX IF NOT EXISTS centros_custo_pai_id_idx ON public.centros_custo (pai_id);
 CREATE INDEX IF NOT EXISTS perfis_usuarios_pessoa_id_idx ON public.perfis_usuarios (pessoa_id);
 
@@ -263,28 +279,39 @@ CREATE TRIGGER campos_extras_atualizado_em BEFORE UPDATE ON public.campos_extras
   FOR EACH ROW EXECUTE FUNCTION app.marcar_atualizado_em();
 
 REVOKE ALL ON TABLE public.pessoas, public.parceiros, public.centros_custo, public.unidades_medida, public.campos_extras FROM PUBLIC, anon;
-REVOKE DELETE, TRUNCATE ON TABLE public.pessoas, public.parceiros, public.centros_custo, public.unidades_medida, public.campos_extras FROM authenticated;
+REVOKE ALL ON TABLE public.pessoas, public.parceiros, public.centros_custo, public.unidades_medida, public.campos_extras FROM authenticated;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.pessoas, public.parceiros, public.centros_custo, public.unidades_medida, public.campos_extras TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.pessoas, public.parceiros, public.centros_custo, public.unidades_medida, public.campos_extras TO service_role;
 REVOKE ALL ON FUNCTION app.marcar_atualizado_em() FROM PUBLIC, anon;
 
 -- ---------------------------------------------------------------------------
--- 4. Unidades comuns, só na primeira aplicação (a empresa pode inativar).
+-- 4. Unidades comuns. app.semear_unidades(empresa) também é chamada no
+--    provisionamento de empresa nova (skill provisionar-cliente). Aqui, só na
+--    primeira aplicação (a empresa pode inativar ou renomear depois).
 -- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION app.semear_unidades(p_empresa uuid)
+RETURNS void
+LANGUAGE sql
+SET search_path TO ''
+AS $function$
+  INSERT INTO public.unidades_medida (empresa_id, sigla, nome, grandeza)
+  SELECT p_empresa, u.sigla, u.nome, u.grandeza
+  FROM (VALUES
+    ('un', 'Unidade', 'quantidade'),
+    ('kg', 'Quilograma', 'massa'),
+    ('L', 'Litro', 'volume'),
+    ('h', 'Hora', 'tempo'),
+    ('km', 'Quilômetro', 'distancia'),
+    ('m', 'Metro', 'distancia')
+  ) AS u(sigla, nome, grandeza)
+  WHERE p_empresa IS NOT NULL
+  ON CONFLICT (empresa_id, sigla) DO NOTHING
+$function$;
+REVOKE ALL ON FUNCTION app.semear_unidades(uuid) FROM PUBLIC, anon, authenticated;
+
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.migracoes_aplicadas WHERE arquivo = '0008_base_comum.sql') THEN
-    INSERT INTO public.unidades_medida (empresa_id, sigla, nome, grandeza)
-    SELECT e.id, u.sigla, u.nome, u.grandeza
-    FROM public.empresas e
-    CROSS JOIN (VALUES
-      ('un', 'Unidade', 'quantidade'),
-      ('kg', 'Quilograma', 'massa'),
-      ('L', 'Litro', 'volume'),
-      ('h', 'Hora', 'tempo'),
-      ('km', 'Quilômetro', 'distancia'),
-      ('m', 'Metro', 'distancia')
-    ) AS u(sigla, nome, grandeza)
-    ON CONFLICT (empresa_id, sigla) DO NOTHING;
+    PERFORM app.semear_unidades(e.id) FROM public.empresas e;
   END IF;
 END $$;
 
@@ -518,8 +545,8 @@ DECLARE
   t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['pessoas', 'parceiros', 'centros_custo', 'unidades_medida', 'campos_extras'] LOOP
-    IF has_table_privilege('anon', format('public.%I', t), 'SELECT')
-       OR has_table_privilege('authenticated', format('public.%I', t), 'DELETE') THEN
+    IF has_table_privilege('anon', format('public.%I', t), 'SELECT, INSERT, UPDATE, DELETE')
+       OR has_table_privilege('authenticated', format('public.%I', t), 'DELETE, TRUNCATE, REFERENCES, TRIGGER') THEN
       RAISE EXCEPTION 'privilégio indevido em public.%', t;
     END IF;
     IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = format('public.%I', t)::regclass) THEN

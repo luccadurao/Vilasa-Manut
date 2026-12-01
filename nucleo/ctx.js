@@ -159,7 +159,8 @@
       }),
       contexto: Object.freeze({
         get usuario() { return copiaCongelada(root.usuarioLogado || null); },
-        get empresa() { return copiaCongelada((root.usuarioLogado && root.usuarioLogado.empresa) || null); },
+        // Com locale, moeda e fuso preenchidos (mesmo em banco sem a 0008).
+        get empresa() { return P.contexto ? P.contexto.empresa : copiaCongelada((root.usuarioLogado && root.usuarioLogado.empresa) || null); },
         get localAtivoId() { return root.localAtivoId; },
         get local() { return P.contexto ? P.contexto.local : Object.freeze({ ativoId: root.localAtivoId, permitidos: Object.freeze([]) }); },
         get modulos() { return P.contexto ? P.contexto.modulos : Object.freeze([]); }

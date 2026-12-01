@@ -134,7 +134,7 @@
     get modulos() {
       const u = estado.usuarioLogado;
       const lista = u && Array.isArray(u.modulos) ? u.modulos : [];
-      return Object.freeze(lista.map((/** @type {any} */ m) => String(typeof m === 'string' ? m : m && m.id)).filter(Boolean));
+      return Object.freeze(lista.map((/** @type {any} */ m) => (typeof m === 'string' ? m : m && m.id)).filter(Boolean).map(String));
     },
     /** O aparelho acha que tem rede (navigator.onLine). */
     get online() {

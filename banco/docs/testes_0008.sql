@@ -41,8 +41,8 @@ BEGIN
     ) THEN
       RAISE EXCEPTION 'public.%.empresa_id precisa ser NOT NULL com default app.empresa_atual()', t;
     END IF;
-    IF has_table_privilege('anon', format('public.%I', t), 'SELECT')
-       OR has_table_privilege('authenticated', format('public.%I', t), 'DELETE') THEN
+    IF has_table_privilege('anon', format('public.%I', t), 'SELECT, INSERT, UPDATE, DELETE')
+       OR has_table_privilege('authenticated', format('public.%I', t), 'DELETE, TRUNCATE, REFERENCES, TRIGGER') THEN
       RAISE EXCEPTION 'privilégio indevido em public.%', t;
     END IF;
     SELECT string_agg(coalesce(qual, '') || ' ' || coalesce(with_check, ''), ' ') INTO v_def
@@ -53,6 +53,21 @@ BEGIN
       RAISE EXCEPTION 'políticas de public.% precisam de empresa_atual, cadastros.ver e cadastros.editar', t;
     END IF;
   END LOOP;
+
+  -- Ligações só dentro da mesma empresa (FK composta).
+  IF (SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'perfis_usuarios_pessoa_fkey')
+       IS DISTINCT FROM 'FOREIGN KEY (empresa_id, pessoa_id) REFERENCES pessoas(empresa_id, id)'
+     AND (SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'perfis_usuarios_pessoa_fkey')
+       IS DISTINCT FROM 'FOREIGN KEY (empresa_id, pessoa_id) REFERENCES public.pessoas(empresa_id, id)' THEN
+    RAISE EXCEPTION 'perfis_usuarios.pessoa_id precisa de FK (empresa_id, pessoa_id)';
+  END IF;
+  IF position('(empresa_id, pai_id)' IN coalesce((SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'centros_custo_pai_fkey'), '')) = 0 THEN
+    RAISE EXCEPTION 'centros_custo.pai_id precisa de FK (empresa_id, pai_id)';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'pessoas_matricula_key')
+     OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'parceiros_documento_key') THEN
+    RAISE EXCEPTION 'matrícula e documento do parceiro precisam ser únicos por empresa';
+  END IF;
 
   v_def := pg_get_functiondef('public.meu_perfil()'::regprocedure);
   IF position('''locale''' IN v_def) = 0 OR position('''moeda''' IN v_def) = 0

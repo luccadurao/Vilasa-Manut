@@ -21,6 +21,11 @@
 
   const PADRAO = Object.freeze({ locale: 'pt-BR', moeda: 'BRL', fuso: 'America/Sao_Paulo' });
 
+  /** @type {Map<string, { locale: string, moeda: string, fuso: string }>} */
+  const regionaisValidados = new Map();
+  /** @type {Map<string, any>} */
+  const formatadores = new Map();
+
   /**
    * Locale, moeda e fuso da empresa (da pessoa dada ou da logada).
    * Valor inválido cai no padrão, para a tela nunca quebrar por cadastro ruim.
@@ -31,13 +36,33 @@
     const pessoa = usuario === undefined ? root.usuarioLogado : usuario;
     const empresa = pessoa && pessoa.empresa && typeof pessoa.empresa === 'object' ? pessoa.empresa : {};
     const texto = (/** @type {unknown} */ v, /** @type {string} */ p) => (typeof v === 'string' && v.trim() ? v.trim() : p);
-    let locale = texto(empresa.locale, PADRAO.locale);
-    let moeda = texto(empresa.moeda, PADRAO.moeda).toUpperCase();
-    let fuso = texto(empresa.fuso, PADRAO.fuso);
+    const pedido = [texto(empresa.locale, PADRAO.locale), texto(empresa.moeda, PADRAO.moeda).toUpperCase(), texto(empresa.fuso, PADRAO.fuso)];
+    const chave = pedido.join('|');
+    const guardado = regionaisValidados.get(chave);
+    if (guardado) return Object.assign({}, guardado);
+    let [locale, moeda, fuso] = pedido;
     try { new Intl.NumberFormat(locale); } catch (e) { locale = PADRAO.locale; }
     try { new Intl.NumberFormat(locale, { style: 'currency', currency: moeda }); } catch (e) { moeda = PADRAO.moeda; }
     try { new Intl.DateTimeFormat(locale, { timeZone: fuso }); } catch (e) { fuso = PADRAO.fuso; }
-    return { locale, moeda, fuso };
+    const valido = Object.freeze({ locale, moeda, fuso });
+    regionaisValidados.set(chave, valido);
+    return Object.assign({}, valido);
+  }
+
+  /**
+   * Formatador Intl guardado por locale + opções (criar um por valor pesa no celular).
+   * @param {'data' | 'numero'} tipo
+   * @param {string} locale
+   * @param {Record<string, any>} opcoes
+   */
+  function formatador(tipo, locale, opcoes) {
+    const chave = `${tipo}|${locale}|${JSON.stringify(opcoes)}`;
+    let f = formatadores.get(chave);
+    if (!f) {
+      f = tipo === 'data' ? new Intl.DateTimeFormat(locale, opcoes) : new Intl.NumberFormat(locale, opcoes);
+      formatadores.set(chave, f);
+    }
+    return f;
   }
 
   /**
@@ -76,7 +101,7 @@
     if (!d) return VAZIO;
     const r = regional(usuario);
     const soData = typeof valor === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(valor);
-    return new Intl.DateTimeFormat(r.locale, { timeZone: soData ? 'UTC' : r.fuso, day: '2-digit', month: '2-digit', year: 'numeric' }).format(d);
+    return formatador('data', r.locale, { timeZone: soData ? 'UTC' : r.fuso, day: '2-digit', month: '2-digit', year: 'numeric' }).format(d);
   }
 
   /**
@@ -87,7 +112,7 @@
     const d = comoData(valor);
     if (!d) return VAZIO;
     const r = regional(usuario);
-    return new Intl.DateTimeFormat(r.locale, { timeZone: r.fuso, hour: '2-digit', minute: '2-digit' }).format(d);
+    return formatador('data', r.locale, { timeZone: r.fuso, hour: '2-digit', minute: '2-digit' }).format(d);
   }
 
   /**
@@ -98,7 +123,7 @@
     const d = comoData(valor);
     if (!d) return VAZIO;
     const r = regional(usuario);
-    return new Intl.DateTimeFormat(r.locale, {
+    return formatador('data', r.locale, {
       timeZone: r.fuso, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
     }).format(d);
   }
@@ -111,7 +136,7 @@
     const n = comoNumero(valor);
     if (n === null) return VAZIO;
     const r = regional(usuario);
-    return new Intl.NumberFormat(r.locale, { style: 'currency', currency: r.moeda }).format(n);
+    return formatador('numero', r.locale, { style: 'currency', currency: r.moeda }).format(n);
   }
 
   /**
@@ -124,7 +149,7 @@
     if (n === null) return VAZIO;
     const r = regional(usuario);
     const max = typeof casas === 'number' && casas >= 0 ? Math.min(20, Math.floor(casas)) : 2;
-    return new Intl.NumberFormat(r.locale, { maximumFractionDigits: max }).format(n);
+    return formatador('numero', r.locale, { maximumFractionDigits: max }).format(n);
   }
 
   /**

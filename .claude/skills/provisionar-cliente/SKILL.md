@@ -35,6 +35,8 @@ admin, endereço do site. Criar projeto Supabase tem custo mensal: diga isso.
    `empresa_modulos` e semear os cargos: o cargo administrador com
    `todas_permissoes = true` (é ele que recebe tudo, não o nome `admin`) e os
    demais com os pares do bloco gerado (`node scripts/gerar-catalogo-sql.js`).
+   Semeie as unidades de medida comuns com `SELECT app.semear_unidades('<empresa_id>');`
+   e preencha `empresas.fuso`, `moeda` e `locale` do cliente.
 4. (A) Criar o usuário do admin no Auth do projeto e o perfil em
    `perfis_usuarios` com o cargo `admin`. Mande a senha inicial só para o Lucca,
    nunca para o repositório nem para o PR.

@@ -38,7 +38,8 @@
     'centro_custo': 'Centro de custo',
     'centro_custo.plural': 'Centros de custo',
     'unidade': 'Unidade',
-    'unidade.plural': 'Unidades'
+    'unidade.plural': 'Unidades',
+    'documento': 'CPF/CNPJ'
   };
 
   /**

@@ -6,8 +6,24 @@
 -- nucleo.cadastros.*; meu_perfil volta ao texto da 0007. Idempotente.
 --   psql -1 -v ON_ERROR_STOP=1 -f este arquivo.
 -- ATENÇÃO: apaga dados de cadastro. Exporte antes se já houver uso real.
+-- Com cadastro preenchido, só roda com a confirmação explícita, na mesma
+-- transação e antes do resto: SET LOCAL app.reverter_apaga_dados = 'sim';
 -- =============================================================================
 SET search_path = '';
+
+DO $$
+DECLARE
+  v_dados boolean := false;
+BEGIN
+  IF to_regclass('public.pessoas') IS NOT NULL THEN
+    EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.pessoas) OR EXISTS (SELECT 1 FROM public.parceiros)
+             OR EXISTS (SELECT 1 FROM public.centros_custo) OR EXISTS (SELECT 1 FROM public.campos_extras)
+             OR EXISTS (SELECT 1 FROM public.perfis_usuarios WHERE pessoa_id IS NOT NULL)' INTO v_dados;
+  END IF;
+  IF v_dados AND coalesce(current_setting('app.reverter_apaga_dados', true), '') <> 'sim' THEN
+    RAISE EXCEPTION 'Reverter a 0008 apagaria cadastros preenchidos. Exporte e confirme com app.reverter_apaga_dados = sim.';
+  END IF;
+END $$;
 
 CREATE OR REPLACE FUNCTION public.meu_perfil()
 RETURNS jsonb
@@ -77,6 +93,9 @@ DROP TABLE IF EXISTS public.centros_custo;
 DROP TABLE IF EXISTS public.parceiros;
 DROP TABLE IF EXISTS public.pessoas;
 DROP FUNCTION IF EXISTS app.marcar_atualizado_em();
+DROP FUNCTION IF EXISTS app.semear_unidades(uuid);
+DROP TRIGGER IF EXISTS empresas_validar_fuso ON public.empresas;
+DROP FUNCTION IF EXISTS app.validar_fuso_empresa();
 
 ALTER TABLE public.empresas DROP CONSTRAINT IF EXISTS empresas_moeda_chk;
 ALTER TABLE public.empresas DROP CONSTRAINT IF EXISTS empresas_locale_chk;
