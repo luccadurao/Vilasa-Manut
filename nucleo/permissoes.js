@@ -46,12 +46,6 @@
     const nomes = [...new Set((cargos || []).map((cargo) => String(cargo).toLowerCase().trim()).filter(Boolean))];
     /** @type {Set<string>} */
     const set = new Set();
-    if (nomes.includes('admin')) {
-      for (const manifesto of mods) {
-        for (const id of Object.keys(manifesto.permissoes || {})) set.add(id);
-      }
-      return [...set].sort();
-    }
     for (const manifesto of mods) {
       const padrao = manifesto.cargos_padrao || {};
       for (const cargo of nomes) {
@@ -84,7 +78,8 @@
     if (declaradas) return declaradas.includes(String(permissao));
     const cargos = cargosDe(pessoa);
     if (!cargos.length) return false;
-    if (cargos.includes('admin')) return true;
+    // Sem lista do banco: valem os cargos_padrao dos manifestos. Nenhum cargo
+    // passa direto pelo nome; o "tudo" do cargo de sistema vem do banco.
     return efetivas(cargos, manifestos).includes(permissao);
   }
 

@@ -20,49 +20,8 @@ function obterClienteSupabase() {
   return null;
 }
 
-// 1. MATRIZ DE PERMISSÕES POR CARGO (RBAC) - SEM RELATÓRIOS P/ MECÂNICO E ENCARREGADO
-const MATRIZ_PERMISSOES_CARGOS = {
-  mecanico: {
-    label: 'Mecânico / Eletricista',
-    abas_visiveis: ['os', 'preventivas', 'estoque'],
-    acoes: ['abrir_os', 'executar_os', 'lancar_horimetro_qr']
-  },
-  almoxarife: {
-    label: 'Almoxarife / Compras',
-    abas_visiveis: ['estoque', 'os', 'frota'],
-    acoes: ['gerenciar_catalogo_estoque', 'lancar_nf_entrada', 'dar_baixa_estoque', 'exportar_relatorios']
-  },
-  encarregado: {
-    label: 'Encarregado',
-    abas_visiveis: ['os'],
-    acoes: ['abrir_os']
-  },
-  pcm: {
-    label: 'Analista de PCM',
-    abas_visiveis: ['os', 'frota', 'preventivas', 'estoque', 'kpis', 'diesel'],
-    acoes: ['abrir_os', 'executar_os', 'classificar_rep_pcm', 'gerenciar_frota', 'gerenciar_preventivas', 'gerenciar_diesel', 'exportar_relatorios']
-  },
-  gestor: {
-    label: 'Gestor / Diretoria',
-    abas_visiveis: ['os', 'frota', 'preventivas', 'estoque', 'kpis', 'diesel'],
-    acoes: ['exportar_relatorios']
-  },
-  engenheiro: {
-    label: 'Engenheiro de Manutenção',
-    abas_visiveis: ['os', 'frota', 'preventivas', 'estoque', 'kpis', 'diesel'],
-    acoes: [
-      'abrir_os', 'executar_os', 'classificar_rep_pcm', 'gerenciar_frota',
-      'gerenciar_preventivas', 'gerenciar_diesel', 'gerenciar_catalogo_estoque', 'lancar_nf_entrada',
-      'dar_baixa_estoque', 'lancar_horimetro_qr', 'exportar_relatorios'
-    ]
-  },
-  admin: {
-    label: 'Administrador Master',
-    abas_visiveis: ['os', 'frota', 'preventivas', 'estoque', 'kpis', 'diesel', 'admin'],
-    acoes: ['*']
-  }
-};
-
+// 1. PERMISSÕES: vêm dos manifestos e do banco (Plataforma.permissoes). Nenhum
+// cargo passa direto pelo nome; o cargo com todas as permissões é dado do banco.
 function obterCargosUsuario(user = usuarioLogado) {
   if (!user || !Array.isArray(user.cargos_lista)) return [];
   return [...new Set(user.cargos_lista.map(c => String(c).toLowerCase().trim()).filter(Boolean))];
@@ -75,32 +34,17 @@ function obterApenasMecanicosExecutantes(listaUsuarios = cacheUsuarios) {
 
 function podeVerAba(abaId, user = usuarioLogado) {
   if (!user) return false;
-  const cargos = obterCargosUsuario(user);
-  if (cargos.includes('admin')) return true;
   if (window.Plataforma && Plataforma.permissoes && typeof Plataforma.permissoes.podeVerTela === 'function') {
     return Plataforma.permissoes.podeVerTela(abaId, user);
   }
-  if (abaId === 'admin') return false;
-  return cargos.some(cargo => MATRIZ_PERMISSOES_CARGOS[cargo]?.abas_visiveis.includes(abaId));
+  return false;
 }
 
 function podeExecutarAcao(acao, exibirAlerta = false) {
   if (!usuarioLogado) return false;
-  const cargos = obterCargosUsuario(usuarioLogado);
-  if (cargos.includes('admin')) return true;
-  if (acao === 'acesso_modo_deus') {
-    if (exibirAlerta) alert('Acesso restrito ao Administrador.');
-    return false;
-  }
-
   let resultado = false;
   if (window.Plataforma && Plataforma.permissoes && typeof Plataforma.permissoes.podeAcaoLegada === 'function') {
     resultado = Plataforma.permissoes.podeAcaoLegada(acao, usuarioLogado);
-  } else {
-    resultado = cargos.some(cargo => {
-      const cfg = MATRIZ_PERMISSOES_CARGOS[cargo];
-      return cfg && (cfg.acoes.includes('*') || cfg.acoes.includes(acao));
-    });
   }
 
   if (!resultado && exibirAlerta) {
@@ -437,7 +381,10 @@ async function inicializarSistemaPosLogin() {
   montarBotoesBarraExportacaoUniversal();
 
   const cargos = obterCargosUsuario(usuarioLogado);
-  const nomesCargos = cargos.map(c => (MATRIZ_PERMISSOES_CARGOS[c]?.label.split(' ')[0] || c.toUpperCase())).join(' + ');
+  // Nome do cargo como a empresa cadastrou (meu_perfil); sem ele, o código.
+  const nomesDoBanco = (usuarioLogado && usuarioLogado.cargos_nomes) || {};
+  const rotuloDoCodigo = (c) => c.charAt(0).toUpperCase() + c.slice(1);
+  const nomesCargos = cargos.map(c => (nomesDoBanco[c] ? String(nomesDoBanco[c]).split(' ')[0] : rotuloDoCodigo(c))).join(' + ');
 
   const elNome = document.getElementById('headerNomeUsuario');
   const elCargo = document.getElementById('headerCargoUsuario');
@@ -473,8 +420,14 @@ async function montarSeletorDeLocal() {
     : (Array.isArray(usuarioLogado?.obras_permitidas) ? usuarioLogado.obras_permitidas : []);
   const permissoesLocal = listaPermitida.length > 0 ? listaPermitida : ['TODAS'];
 
-  const cargos = obterCargosUsuario();
-  const temAcessoGlobal = cargos.includes('admin') || cargos.includes('engenheiro') || cargos.includes('gestor') || permissoesLocal.includes('TODAS');
+  // Ver todos os locais é permissão (nucleo.todos_locais), não nome de cargo.
+  // Ponte: sessão de banco sem a 0007 (sem cargos_nomes) ainda não traz a
+  // permissão nova na lista; vale o cargos_padrao dos manifestos.
+  const P = window.Plataforma && Plataforma.permissoes ? Plataforma.permissoes : null;
+  const semCatalogoNovo = !!usuarioLogado && usuarioLogado.cargos_nomes === undefined;
+  const podeTodos = !!P && (P.pode('nucleo.todos_locais', usuarioLogado)
+    || (semCatalogoNovo && P.efetivas(obterCargosUsuario(usuarioLogado)).includes('nucleo.todos_locais')));
+  const temAcessoGlobal = podeTodos || permissoesLocal.includes('TODAS');
 
   const locaisLiberados = temAcessoGlobal
     ? cacheLocais

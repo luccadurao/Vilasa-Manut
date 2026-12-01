@@ -4,7 +4,7 @@
 
 /**
  * @typedef {'beta' | 'estavel' | 'descontinuado'} EstagioModulo
- * @typedef {'manutencao' | 'producao' | 'suprimentos' | 'pessoas' | 'plataforma'} CategoriaModulo
+ * @typedef {'manutencao' | 'producao' | 'suprimentos' | 'pessoas' | 'plataforma' | 'comercial' | 'financeiro'} CategoriaModulo
  * @typedef {'numero' | 'texto' | 'booleano' | 'lista'} TipoCampoConfig
  * @typedef {'classico' | 'esm'} TipoScriptModulo
  * @typedef {'csv' | 'pdf' | 'png'} FormatoRelatorio
@@ -256,7 +256,7 @@
 
 /**
  * @typedef {Object} SessaoGuardada
- * @property {{ id: string, matricula?: string, nome?: string, cargos_lista?: any, locais_permitidos?: any, obras_permitidas?: any, ativo?: boolean }} perfil
+ * @property {{ id: string, matricula?: string, nome?: string, cargos_lista?: any, locais_permitidos?: any, obras_permitidas?: any, cargos_nomes?: Record<string, string>, ativo?: boolean }} perfil
  * @property {any} empresa
  * @property {string | null} empresa_id
  * @property {any[] | null} modulos

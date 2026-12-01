@@ -48,8 +48,13 @@ módulo que depende de outro.
    `executarAcaoQr('<id da ação>')`, que acha a `funcao` declarada no manifesto
    pelo `Plataforma.resolverFuncao`. O portal não carrega o script do módulo,
    então hoje essa função mora no `qr.html`.
-5. Banco: use a skill `nova-migracao` para criar as tabelas e semear o módulo em
-   `modulos`, as permissões em `permissoes` e a matriz em `cargo_permissoes`.
+5. Banco: use a skill `nova-migracao` para criar as tabelas. O catálogo
+   (`modulos`, `permissoes` e os pares padrão de `cargo_permissoes`) não se
+   escreve à mão: rode `node scripts/gerar-catalogo-sql.js` e cole o bloco
+   (entre `-- <<catalogo-gerado>>` e `-- <<fim-catalogo-gerado>>`) na migração
+   nova. O validador recusa se o último bloco não bater com os manifestos.
+   Ponha a matriz atual também no `testes_NNNN.sql` da migração, entre
+   `-- <<matriz-traduzida>>` e `-- <<fim-matriz-traduzida>>`.
 6. Testes em `test/`: o manifesto valida, o resolver aceita e recusa conforme
    as dependências, e cada cargo vê o que deve (siga `test/paridade.test.js`).
 7. Suba `nucleo/versao.js`.

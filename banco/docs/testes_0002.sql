@@ -56,9 +56,11 @@ BEGIN
   END IF;
   -- pontual:fim
 
+  -- A matriz atual é conferida no teste da migração de catálogo mais nova.
+  -- pontual:inicio
   WITH esperado(cargo, permissao) AS (
     VALUES
--- <<matriz-traduzida>>
+-- <<matriz-0002>>
     ('admin', 'admin.modo_deus'),
     ('admin', 'admin.usuarios'),
     ('admin', 'admin.ver'),
@@ -134,7 +136,7 @@ BEGIN
     ('pcm', 'preventivas.gerenciar'),
     ('pcm', 'preventivas.ver'),
     ('pcm', 'relatorios.exportar')
--- <<fim-matriz-traduzida>>
+-- <<fim-matriz-0002>>
   ),
   gravado AS (
     SELECT cargo_codigo AS cargo, permissao_id AS permissao
@@ -152,6 +154,7 @@ BEGIN
     RAISE EXCEPTION 'Matriz do seed divergiu da matriz traduzida. Faltou: %. Sobrou: %.',
       coalesce(v_faltou, '-'), coalesce(v_sobrou, '-');
   END IF;
+  -- pontual:fim
 
   -- pontual:inicio
   FOR r IN

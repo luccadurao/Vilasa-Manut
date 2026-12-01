@@ -44,6 +44,9 @@
       // locais_permitidos é o nome novo (meu_perfil, 0006); obras_permitidas, o antigo.
       locais_permitidos: entrada.locais_permitidos !== undefined ? entrada.locais_permitidos : entrada.obras_permitidas,
       obras_permitidas: entrada.obras_permitidas !== undefined ? entrada.obras_permitidas : entrada.locais_permitidos,
+      // Nome de cada cargo, como a empresa cadastrou (meu_perfil, 0007).
+      cargos_nomes: entrada.cargos_nomes && typeof entrada.cargos_nomes === 'object' && !Array.isArray(entrada.cargos_nomes)
+        ? entrada.cargos_nomes : undefined,
       ativo: entrada.ativo
     };
   }
@@ -102,6 +105,7 @@
       obras_permitidas: sessao.perfil.obras_permitidas !== undefined ? sessao.perfil.obras_permitidas : sessao.perfil.locais_permitidos,
       ativo: sessao.perfil.ativo
     };
+    if (sessao.perfil.cargos_nomes) usuario.cargos_nomes = sessao.perfil.cargos_nomes;
     if (sessao.empresa) usuario.empresa = sessao.empresa;
     if (sessao.empresa_id) usuario.empresa_id = sessao.empresa_id;
     else if (sessao.empresa && sessao.empresa.id != null && sessao.empresa.id !== '') {
