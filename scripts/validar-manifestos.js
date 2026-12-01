@@ -499,6 +499,7 @@ function fontesDoRepositorio(raiz) {
     paginas: { index: ler('index.html'), qr: ler('qr.html'), sw: ler('sw.js') },
     sql,
     offlineSync: ler('offline_sync.js'),
+    nucleo: fs.readdirSync(path.join(raiz, 'nucleo')).filter((n) => n.endsWith('.js')).sort().map((n) => ler(`nucleo/${n}`)),
     ler
   };
 }

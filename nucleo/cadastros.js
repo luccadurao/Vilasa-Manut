@@ -1,0 +1,485 @@
+// @ts-check
+// ============================================================================
+// NÚCLEO — CADASTROS COMUNS: pessoas, parceiros, centros de custo e unidades
+// Parte do núcleo (ver nucleo/nucleo.js, que monta a API pública).
+//
+// A tela "Cadastros" (sec-cadastros) é do núcleo: qualquer módulo (Vendas,
+// RH, Financeiro, manutenção) usa esses cadastros por FK, sem recriar.
+// Ler exige nucleo.cadastros.ver; gravar, nucleo.cadastros.editar (o banco
+// confere o mesmo na RLS da 0008). Nada é apagado: inativar e reativar.
+// Leitura pelo cache offline; gravação só com rede (não é lançamento de campo).
+// ============================================================================
+
+/**
+ * @param {any} root
+ */
+(function (root) {
+  'use strict';
+
+  /** @type {any} */
+  const N = root.__PlataformaInterno;
+  if (!N) throw new Error('Carregue nucleo/base.js antes das outras partes do núcleo.');
+
+  /** @param {...any} a */ function esc(...a) { return N.esc(...a); }
+
+  /**
+   * @typedef {Object} CampoCadastro
+   * @property {string} chave
+   * @property {string} rotulo
+   * @property {boolean} [obrigatorio]
+   * @property {'texto' | 'email' | 'documento' | 'tipos' | 'pai' | 'grandeza'} [tipo]
+   */
+
+  /**
+   * @typedef {Object} EntidadeCadastro
+   * @property {string} tabela
+   * @property {string} cache chave em offline.cache do manifesto do núcleo
+   * @property {string} termo chave do termo (plural) para o título
+   * @property {string} ordem coluna de ordenação
+   * @property {CampoCadastro[]} campos
+   * @property {string[]} colunas colunas mostradas na lista
+   */
+
+  const TIPOS_PARCEIRO = ['cliente', 'fornecedor', 'prestador'];
+  const GRANDEZAS = ['quantidade', 'massa', 'volume', 'tempo', 'distancia', 'area', 'energia'];
+
+  /** @type {Record<string, EntidadeCadastro>} */
+  const ENTIDADES = {
+    pessoas: {
+      tabela: 'pessoas', cache: 'cad_pessoas', termo: 'pessoa.plural', ordem: 'nome',
+      campos: [
+        { chave: 'nome', rotulo: 'Nome', obrigatorio: true },
+        { chave: 'documento', rotulo: 'CPF/CNPJ', tipo: 'documento' },
+        { chave: 'matricula', rotulo: 'Matrícula' },
+        { chave: 'email', rotulo: 'E-mail', tipo: 'email' },
+        { chave: 'telefone', rotulo: 'Telefone' }
+      ],
+      colunas: ['nome', 'documento', 'matricula']
+    },
+    parceiros: {
+      tabela: 'parceiros', cache: 'cad_parceiros', termo: 'parceiro.plural', ordem: 'nome',
+      campos: [
+        { chave: 'nome', rotulo: 'Nome', obrigatorio: true },
+        { chave: 'documento', rotulo: 'CPF/CNPJ', tipo: 'documento' },
+        { chave: 'tipos', rotulo: 'Tipo', tipo: 'tipos', obrigatorio: true },
+        { chave: 'contato', rotulo: 'Contato' },
+        { chave: 'email', rotulo: 'E-mail', tipo: 'email' },
+        { chave: 'telefone', rotulo: 'Telefone' }
+      ],
+      colunas: ['nome', 'documento', 'tipos']
+    },
+    centros_custo: {
+      tabela: 'centros_custo', cache: 'cad_centros_custo', termo: 'centro_custo.plural', ordem: 'codigo',
+      campos: [
+        { chave: 'codigo', rotulo: 'Código', obrigatorio: true },
+        { chave: 'nome', rotulo: 'Nome', obrigatorio: true },
+        { chave: 'pai_id', rotulo: 'Dentro de', tipo: 'pai' }
+      ],
+      colunas: ['codigo', 'nome']
+    },
+    unidades_medida: {
+      tabela: 'unidades_medida', cache: 'cad_unidades_medida', termo: 'unidade.plural', ordem: 'sigla',
+      campos: [
+        { chave: 'sigla', rotulo: 'Sigla', obrigatorio: true },
+        { chave: 'nome', rotulo: 'Nome', obrigatorio: true },
+        { chave: 'grandeza', rotulo: 'Grandeza', tipo: 'grandeza' }
+      ],
+      colunas: ['sigla', 'nome', 'grandeza']
+    }
+  };
+
+  const estado = {
+    aba: 'pessoas',
+    busca: '',
+    inativos: false,
+    /** @type {any[]} */
+    linhas: [],
+    /** @type {any[]} */
+    extras: [],
+    /** @type {any | null} */
+    editando: null,
+    mensagem: ''
+  };
+
+  function plataforma() { return root.Plataforma; }
+
+  /** @param {string} permissao */
+  function pode(permissao) {
+    const P = plataforma();
+    return !!(P && P.permissoes && P.permissoes.pode(permissao));
+  }
+
+  /** @param {string} chave */
+  function termo(chave) {
+    const P = plataforma();
+    return P && typeof P.termo === 'function' ? P.termo(chave) : chave;
+  }
+
+  function cliente() {
+    if (typeof root.obterClienteSupabase === 'function') {
+      const c = root.obterClienteSupabase();
+      if (c) return c;
+    }
+    if (root.db) return root.db;
+    throw new Error('sem conexão com o banco');
+  }
+
+  /**
+   * Lê pelo cache offline (núcleo é o dono das chaves cad_*).
+   * @param {string} chave
+   * @param {() => any} consulta
+   * @returns {Promise<any[]>}
+   */
+  async function lerComCache(chave, consulta) {
+    if (typeof root.lerDadosComFallbackOffline === 'function') {
+      const r = await root.lerDadosComFallbackOffline(chave, consulta, { modulo: 'nucleo' });
+      if (r && r.error) throw new Error(r.error.message || String(r.error));
+      return r && Array.isArray(r.data) ? r.data : [];
+    }
+    const r = await consulta();
+    if (r && r.error) throw new Error(r.error.message || String(r.error));
+    return r && Array.isArray(r.data) ? r.data : [];
+  }
+
+  /**
+   * Linhas de um cadastro (ativas por padrão). Também é o serviço do núcleo.
+   * @param {string} entidade
+   * @param {{ inativos?: boolean }} [opcoes]
+   */
+  async function listarCadastro(entidade, opcoes) {
+    const def = ENTIDADES[entidade];
+    if (!def) throw new Error(`Cadastro "${entidade}" não existe.`);
+    const linhas = await lerComCache(def.cache, () => cliente().from(def.tabela).select('*').order(def.ordem));
+    return opcoes && opcoes.inativos ? linhas : linhas.filter((l) => l && l.ativo !== false);
+  }
+
+  /**
+   * Esquema dos campos extras da empresa para a entidade (ativos, em ordem).
+   * @param {string} entidade
+   */
+  async function camposExtras(entidade) {
+    const linhas = await lerComCache('cad_campos_extras',
+      () => cliente().from('campos_extras').select('*').order('ordem'));
+    return linhas
+      .filter((c) => c && c.entidade === entidade && c.ativo !== false)
+      .sort((a, b) => (Number(a.ordem) || 0) - (Number(b.ordem) || 0));
+  }
+
+  /**
+   * Monta o registro a gravar a partir dos valores do formulário; devolve
+   * os erros de preenchimento em vez de gravar algo incompleto.
+   * @param {string} entidade
+   * @param {Record<string, any>} valores
+   * @param {any[]} extras esquema de campos_extras
+   * @returns {{ registro: Record<string, any>, erros: string[] }}
+   */
+  function montarRegistro(entidade, valores, extras) {
+    const def = ENTIDADES[entidade];
+    /** @type {Record<string, any>} */
+    const registro = {};
+    /** @type {string[]} */
+    const erros = [];
+    for (const campo of def.campos) {
+      let v = valores[campo.chave];
+      if (campo.tipo === 'tipos') {
+        v = (Array.isArray(v) ? v : []).filter((t) => TIPOS_PARCEIRO.includes(t));
+        if (campo.obrigatorio && v.length === 0) erros.push(`Escolha ao menos um ${campo.rotulo.toLowerCase()}.`);
+        registro[campo.chave] = v;
+        continue;
+      }
+      v = typeof v === 'string' ? v.trim() : v;
+      if (campo.tipo === 'documento' && typeof v === 'string') v = v.replace(/[^\dA-Za-z]/g, '');
+      if (campo.tipo === 'email' && v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) erros.push(`${campo.rotulo} inválido.`);
+      if (campo.obrigatorio && (v == null || v === '')) erros.push(`Preencha ${campo.rotulo}.`);
+      registro[campo.chave] = v === '' ? null : v;
+    }
+    /** @type {Record<string, any>} */
+    const extrasValor = {};
+    for (const c of extras) {
+      let v = valores[`extras.${c.chave}`];
+      v = typeof v === 'string' ? v.trim() : v;
+      if (c.obrigatorio && (v == null || v === '')) erros.push(`Preencha ${c.rotulo}.`);
+      if (v == null || v === '') continue;
+      if (c.tipo === 'numero') {
+        const n = Number(String(v).replace(',', '.'));
+        if (!Number.isFinite(n)) { erros.push(`${c.rotulo} precisa ser número.`); continue; }
+        v = n;
+      }
+      if (c.tipo === 'lista' && Array.isArray(c.opcoes) && !c.opcoes.map(String).includes(String(v))) {
+        erros.push(`${c.rotulo}: escolha uma das opções.`);
+        continue;
+      }
+      extrasValor[c.chave] = v;
+    }
+    registro.extras = extrasValor;
+    return { registro, erros };
+  }
+
+  /**
+   * Grava (cria ou altera). Exige rede e nucleo.cadastros.editar.
+   * @param {string} entidade
+   * @param {Record<string, any>} registro
+   * @param {string | null} id
+   */
+  async function gravarCadastro(entidade, registro, id) {
+    const def = ENTIDADES[entidade];
+    if (!def) throw new Error(`Cadastro "${entidade}" não existe.`);
+    if (!pode('nucleo.cadastros.editar')) throw new Error('Seu perfil não pode editar cadastros.');
+    if (root.navigator && root.navigator.onLine === false) {
+      throw new Error('Cadastro precisa de internet. Nada foi gravado; tente de novo com sinal.');
+    }
+    const tabela = cliente().from(def.tabela);
+    const r = id
+      ? await tabela.update(registro).eq('id', id).select().maybeSingle()
+      : await tabela.insert([registro]).select().maybeSingle();
+    if (r && r.error) {
+      const msg = String(r.error.message || r.error);
+      if (/duplicate key|unique/i.test(msg)) throw new Error('Já existe um cadastro com esse código ou sigla.');
+      throw new Error(msg);
+    }
+    return r ? r.data : null;
+  }
+
+  // --------------------------------------------------------------------------
+  // Tela
+  // --------------------------------------------------------------------------
+
+  function secao() {
+    const doc = root.document;
+    return doc && typeof doc.getElementById === 'function' ? doc.getElementById('sec-cadastros') : null;
+  }
+
+  /**
+   * @param {any} linha
+   * @param {string} coluna
+   */
+  function valorNaLista(linha, coluna) {
+    const P = plataforma();
+    const v = linha[coluna];
+    if (coluna === 'documento') return P && P.formatar ? P.formatar.documento(v) : String(v || '');
+    if (coluna === 'tipos') return Array.isArray(v) ? v.join(', ') : '';
+    return v == null || v === '' ? '—' : String(v);
+  }
+
+  function linhasFiltradas() {
+    const termoBusca = estado.busca.trim().toLowerCase();
+    return estado.linhas.filter((l) => {
+      if (!estado.inativos && l.ativo === false) return false;
+      if (!termoBusca) return true;
+      return Object.values(l).some((v) => typeof v === 'string' && v.toLowerCase().includes(termoBusca));
+    });
+  }
+
+  /**
+   * @param {CampoCadastro} campo
+   * @param {any} atual
+   */
+  function htmlCampo(campo, atual) {
+    const nome = esc(campo.chave);
+    const rotulo = `${esc(campo.rotulo)}${campo.obrigatorio ? ' *' : ''}`;
+    const base = 'w-full bg-white border border-slate-300 rounded-lg p-2 text-sm';
+    if (campo.tipo === 'tipos') {
+      const marcados = Array.isArray(atual) ? atual : [];
+      return `<fieldset class="text-xs"><legend class="font-bold text-slate-600 mb-1">${rotulo}</legend>${TIPOS_PARCEIRO.map((t) =>
+        `<label class="mr-3"><input type="checkbox" data-tipo="${esc(t)}" ${marcados.includes(t) ? 'checked' : ''}> ${esc(t)}</label>`).join('')}</fieldset>`;
+    }
+    if (campo.tipo === 'pai') {
+      const opcoes = estado.linhas.filter((l) => l.ativo !== false && (!estado.editando || l.id !== estado.editando.id));
+      return `<label class="block text-xs font-bold text-slate-600">${rotulo}<select name="${nome}" class="${base}"><option value="">—</option>${opcoes.map((o) =>
+        `<option value="${esc(o.id)}" ${atual === o.id ? 'selected' : ''}>${esc(o.codigo)} - ${esc(o.nome)}</option>`).join('')}</select></label>`;
+    }
+    if (campo.tipo === 'grandeza') {
+      return `<label class="block text-xs font-bold text-slate-600">${rotulo}<select name="${nome}" class="${base}">${GRANDEZAS.map((g) =>
+        `<option value="${esc(g)}" ${(atual || 'quantidade') === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></label>`;
+    }
+    const tipoInput = campo.tipo === 'email' ? 'email' : 'text';
+    return `<label class="block text-xs font-bold text-slate-600">${rotulo}<input name="${nome}" type="${tipoInput}" value="${esc(atual == null ? '' : atual)}" class="${base}"></label>`;
+  }
+
+  /**
+   * @param {any} c campo extra
+   * @param {any} atual
+   */
+  function htmlCampoExtra(c, atual) {
+    const nome = esc(`extras.${c.chave}`);
+    const rotulo = `${esc(c.rotulo)}${c.obrigatorio ? ' *' : ''}`;
+    const base = 'w-full bg-white border border-slate-300 rounded-lg p-2 text-sm';
+    if (c.tipo === 'lista') {
+      const opcoes = Array.isArray(c.opcoes) ? c.opcoes : [];
+      return `<label class="block text-xs font-bold text-slate-600">${rotulo}<select name="${nome}" class="${base}"><option value="">—</option>${opcoes.map((/** @type {any} */ o) =>
+        `<option value="${esc(o)}" ${String(atual) === String(o) ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`;
+    }
+    const tipo = c.tipo === 'numero' ? 'number' : c.tipo === 'data' ? 'date' : 'text';
+    return `<label class="block text-xs font-bold text-slate-600">${rotulo}<input name="${nome}" type="${tipo}" step="any" value="${esc(atual == null ? '' : atual)}" class="${base}"></label>`;
+  }
+
+  function htmlFormulario() {
+    if (!estado.editando) return '';
+    const def = ENTIDADES[estado.aba];
+    const atual = estado.editando;
+    const extrasAtuais = atual.extras && typeof atual.extras === 'object' ? atual.extras : {};
+    return `<form data-cad="form" class="bg-slate-50 border border-slate-200 rounded-xl p-3 grid gap-2 sm:grid-cols-2">
+      ${def.campos.map((c) => htmlCampo(c, atual[c.chave])).join('')}
+      ${estado.extras.map((c) => htmlCampoExtra(c, extrasAtuais[c.chave])).join('')}
+      <div class="sm:col-span-2 flex gap-2 justify-end">
+        <button type="button" data-cad="cancelar" class="px-3 py-1.5 rounded-lg bg-slate-200 text-xs font-bold">Cancelar</button>
+        <button type="submit" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-black">Salvar</button>
+      </div>
+    </form>`;
+  }
+
+  function desenhar() {
+    const sec = secao();
+    if (!sec) return;
+    const def = ENTIDADES[estado.aba];
+    const editar = pode('nucleo.cadastros.editar');
+    const abas = Object.keys(ENTIDADES).map((id) =>
+      `<button data-cad="aba" data-aba="${esc(id)}" class="px-3 py-1.5 rounded-xl text-xs font-black ${estado.aba === id ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'}">${esc(termo(ENTIDADES[id].termo))}</button>`).join('');
+    const linhas = linhasFiltradas();
+    const corpo = linhas.length ? linhas.map((l) => `<tr class="border-t border-slate-200 ${l.ativo === false ? 'opacity-50' : ''}">
+        ${def.colunas.map((c) => `<td class="p-2">${esc(valorNaLista(l, c))}</td>`).join('')}
+        <td class="p-2 text-right whitespace-nowrap">${editar ? `
+          <button data-cad="editar" data-id="${esc(l.id)}" class="text-xs font-bold text-blue-700">Editar</button>
+          <button data-cad="ativo" data-id="${esc(l.id)}" class="text-xs font-bold ${l.ativo === false ? 'text-emerald-700' : 'text-rose-700'} ml-2">${l.ativo === false ? 'Reativar' : 'Inativar'}</button>` : ''}</td>
+      </tr>`).join('') : `<tr><td class="p-3 text-slate-500 text-sm" colspan="${def.colunas.length + 1}">Nada cadastrado.</td></tr>`;
+    sec.innerHTML = `<div class="space-y-4">
+      <div class="bg-slate-950 text-white p-4 rounded-2xl flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-lg font-black">Cadastros</h2>
+        <div class="flex flex-wrap gap-1.5">${abas}</div>
+      </div>
+      ${estado.mensagem ? `<div data-cad="mensagem" class="p-2 rounded-lg bg-amber-100 text-amber-900 text-sm font-bold">${esc(estado.mensagem)}</div>` : ''}
+      <div class="flex flex-wrap gap-2 items-center">
+        <input data-cad="busca" value="${esc(estado.busca)}" placeholder="Buscar" class="flex-1 min-w-[10rem] bg-white border border-slate-300 rounded-lg p-2 text-sm">
+        <label class="text-xs font-bold"><input type="checkbox" data-cad="inativos" ${estado.inativos ? 'checked' : ''}> mostrar inativos</label>
+        ${editar ? '<button data-cad="novo" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-black">Novo</button>' : ''}
+      </div>
+      ${htmlFormulario()}
+      <div class="overflow-x-auto bg-white rounded-xl border border-slate-200">
+        <table class="w-full text-sm"><thead class="bg-slate-100 text-xs uppercase text-slate-600"><tr>
+          ${def.colunas.map((c) => `<th class="p-2 text-left">${esc((def.campos.find((x) => x.chave === c) || { rotulo: c }).rotulo)}</th>`).join('')}<th></th>
+        </tr></thead><tbody>${corpo}</tbody></table>
+      </div>
+    </div>`;
+    ligarEventos(sec);
+  }
+
+  /**
+   * @param {any} form
+   * @returns {Record<string, any>}
+   */
+  function valoresDoFormulario(form) {
+    /** @type {Record<string, any>} */
+    const valores = {};
+    for (const el of Array.from(form.querySelectorAll('[name]'))) {
+      const campo = /** @type {any} */ (el);
+      valores[campo.name] = campo.value;
+    }
+    valores.tipos = Array.from(form.querySelectorAll('[data-tipo]'))
+      .filter((/** @type {any} */ el) => el.checked)
+      .map((/** @type {any} */ el) => el.getAttribute('data-tipo'));
+    return valores;
+  }
+
+  /**
+   * @param {any} sec
+   */
+  function ligarEventos(sec) {
+    if (sec.__cadastrosLigado) return;
+    sec.__cadastrosLigado = true;
+    sec.addEventListener('click', (/** @type {any} */ ev) => {
+      const alvo = ev.target && ev.target.closest ? ev.target.closest('[data-cad]') : null;
+      if (!alvo) return;
+      const acao = alvo.getAttribute('data-cad');
+      if (acao === 'aba') { estado.aba = alvo.getAttribute('data-aba'); estado.editando = null; estado.mensagem = ''; carregarAba(); }
+      if (acao === 'novo') { estado.editando = { ativo: true }; estado.mensagem = ''; desenhar(); }
+      if (acao === 'cancelar') { estado.editando = null; desenhar(); }
+      if (acao === 'editar') { estado.editando = estado.linhas.find((l) => String(l.id) === alvo.getAttribute('data-id')) || null; desenhar(); }
+      if (acao === 'ativo') alternarAtivo(alvo.getAttribute('data-id'));
+    });
+    sec.addEventListener('input', (/** @type {any} */ ev) => {
+      if (ev.target && ev.target.getAttribute && ev.target.getAttribute('data-cad') === 'busca') {
+        estado.busca = ev.target.value;
+        const pos = ev.target.selectionStart;
+        desenhar();
+        const campo = sec.querySelector('[data-cad="busca"]');
+        if (campo) { campo.focus(); try { campo.setSelectionRange(pos, pos); } catch (e) { /* ignora */ } }
+      }
+    });
+    sec.addEventListener('change', (/** @type {any} */ ev) => {
+      if (ev.target && ev.target.getAttribute && ev.target.getAttribute('data-cad') === 'inativos') {
+        estado.inativos = !!ev.target.checked;
+        desenhar();
+      }
+    });
+    sec.addEventListener('submit', (/** @type {any} */ ev) => {
+      if (!ev.target || ev.target.getAttribute('data-cad') !== 'form') return;
+      ev.preventDefault();
+      salvarFormulario(ev.target);
+    });
+  }
+
+  /**
+   * @param {any} form
+   */
+  async function salvarFormulario(form) {
+    const { registro, erros } = montarRegistro(estado.aba, valoresDoFormulario(form), estado.extras);
+    if (erros.length) { estado.mensagem = erros.join(' '); desenhar(); return; }
+    try {
+      const id = estado.editando && estado.editando.id ? String(estado.editando.id) : null;
+      await gravarCadastro(estado.aba, registro, id);
+      estado.editando = null;
+      estado.mensagem = 'Salvo.';
+      await carregarAba();
+    } catch (e) {
+      estado.mensagem = /** @type {Error} */ (e).message || String(e);
+      desenhar();
+    }
+  }
+
+  /**
+   * @param {string | null} id
+   */
+  async function alternarAtivo(id) {
+    const linha = estado.linhas.find((l) => String(l.id) === String(id));
+    if (!linha) return;
+    try {
+      await gravarCadastro(estado.aba, { ativo: linha.ativo === false }, String(linha.id));
+      estado.mensagem = linha.ativo === false ? 'Reativado.' : 'Inativado. Nada foi apagado.';
+      await carregarAba();
+    } catch (e) {
+      estado.mensagem = /** @type {Error} */ (e).message || String(e);
+      desenhar();
+    }
+  }
+
+  async function carregarAba() {
+    try {
+      const [linhas, extras] = await Promise.all([
+        listarCadastro(estado.aba, { inativos: true }),
+        camposExtras(estado.aba)
+      ]);
+      estado.linhas = linhas;
+      estado.extras = extras;
+    } catch (e) {
+      estado.linhas = [];
+      estado.extras = [];
+      estado.mensagem = `Não consegui ler: ${/** @type {Error} */ (e).message || e}`;
+    }
+    desenhar();
+  }
+
+  /** Abre a tela Cadastros (manifesto do núcleo, telas[].abrir). */
+  async function abrirCadastros() {
+    if (!pode('nucleo.cadastros.ver')) throw new Error('Seu perfil não pode ver os cadastros.');
+    await carregarAba();
+  }
+
+  Object.assign(N, {
+    abrirCadastros,
+    listarCadastro,
+    camposExtras,
+    montarRegistro,
+    gravarCadastro,
+    ENTIDADES_CADASTRO: ENTIDADES
+  });
+})(/** @type {any} */ (typeof globalThis !== 'undefined' ? globalThis : window));

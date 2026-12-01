@@ -39,7 +39,7 @@ const CARGOS = {
     triagem: false
   },
   pcm: {
-    abas: ['os', 'frota', 'preventivas', 'estoque', 'diesel', 'kpis'],
+    abas: ['os', 'frota', 'preventivas', 'estoque', 'diesel', 'kpis', 'cadastros'],
     acoes: ['abrir_os', 'classificar_rep_pcm', 'executar_os', 'exportar_relatorios', 'gerenciar_diesel', 'gerenciar_frota', 'gerenciar_preventivas'],
     relatorios: true,
     abrirOs: true,
@@ -47,7 +47,7 @@ const CARGOS = {
     triagem: true
   },
   gestor: {
-    abas: ['os', 'frota', 'preventivas', 'estoque', 'diesel', 'kpis'],
+    abas: ['os', 'frota', 'preventivas', 'estoque', 'diesel', 'kpis', 'cadastros'],
     acoes: ['exportar_relatorios'],
     relatorios: true,
     abrirOs: false,
@@ -55,7 +55,7 @@ const CARGOS = {
     triagem: false
   },
   engenheiro: {
-    abas: ['os', 'frota', 'preventivas', 'estoque', 'diesel', 'kpis'],
+    abas: ['os', 'frota', 'preventivas', 'estoque', 'diesel', 'kpis', 'cadastros'],
     acoes: [
       'abrir_os', 'classificar_rep_pcm', 'dar_baixa_estoque', 'executar_os', 'exportar_relatorios',
       'gerenciar_catalogo_estoque', 'gerenciar_diesel', 'gerenciar_frota', 'gerenciar_preventivas',
@@ -67,7 +67,7 @@ const CARGOS = {
     triagem: true
   },
   admin: {
-    abas: ['os', 'frota', 'preventivas', 'estoque', 'diesel', 'kpis', 'admin'],
+    abas: ['os', 'frota', 'preventivas', 'estoque', 'diesel', 'kpis', 'admin', 'cadastros'],
     acoes: [
       'abrir_os', 'acesso_modo_deus', 'classificar_rep_pcm', 'dar_baixa_estoque', 'executar_os',
       'exportar_relatorios', 'gerenciar_catalogo_estoque', 'gerenciar_diesel', 'gerenciar_frota',
@@ -87,7 +87,8 @@ const ROTULOS = [
   ['estoque', 'Almoxarifado'],
   ['diesel', 'Diesel'],
   ['kpis', 'Indicadores (KPIs)'],
-  ['admin', 'Administração']
+  ['admin', 'Administração'],
+  ['cadastros', 'Cadastros']
 ];
 
 const BOTOES_RELATORIO = [
@@ -117,7 +118,8 @@ test('a barra de relatórios é a mesma em todas as telas', () => {
   const { Plataforma } = carregarPlataforma(raiz);
   for (const tela of Plataforma.telas.ordenadas()) {
     const rotulos = Plataforma.extensoes.relatoriosDaTela(tela.id).map((rel) => rel.rotulo);
-    igual(rotulos, BOTOES_RELATORIO, tela.id);
+    // A tela de cadastros é do núcleo e não tem relatório (ainda).
+    igual(rotulos, tela.moduloId === 'nucleo' ? [] : BOTOES_RELATORIO, tela.id);
   }
 });
 
@@ -218,7 +220,7 @@ test('empresa sem um módulo contratado não vê a aba dele, nem o admin', async
   sandbox.usuarioLogado = { id: 'a', cargos_lista: ['admin'], ativo: true, modulos: [{ id: 'nucleo' }, { id: 'os' }, { id: 'admin' }] };
   const resolucao = P.modulos.resolverEGuardar(P.sessao.contratoDe(sandbox.usuarioLogado));
   await P.modulos.carregar(resolucao, P.modulos.lista(), { carregarScript: async () => {} });
-  igual(P.telas.ordenadas().map((t) => t.moduloId).filter((v, i, a) => a.indexOf(v) === i), ['os', 'admin'], 'só os contratados');
+  igual(P.telas.ordenadas().map((t) => t.moduloId).filter((v, i, a) => a.indexOf(v) === i), ['os', 'admin', 'nucleo'], 'só os contratados (e o núcleo, que é sempre ligado)');
 });
 
 test('o núcleo não escolhe módulo por nome', () => {

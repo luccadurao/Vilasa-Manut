@@ -365,6 +365,7 @@
  * @property {TermoFn} termo
  * @property {ApiFormatar} formatar
  * @property {ApiUtil} util
+ * @property {{ listar: (entidade: string, opcoes?: { inativos?: boolean }) => Promise<any[]>, camposExtras: (entidade: string) => Promise<any[]>, montarRegistro: (entidade: string, valores: Record<string, any>, extras: any[]) => { registro: Record<string, any>, erros: string[] }, gravar: (entidade: string, registro: Record<string, any>, id: string | null) => Promise<any> }} cadastros cadastros comuns do núcleo
  * @property {ApiContexto} [contexto]
  * @property {ApiMarca} marca
  */

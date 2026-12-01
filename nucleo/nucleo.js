@@ -24,7 +24,7 @@
   const SINAL_DE_CADA_PARTE = {
     base: 'registrar', resolver: 'resolver', permissoes: 'pode', sessao: 'lerSessao',
     telas: 'abrirTela', marca: 'urlCanonica', carregador: 'carregar', termos: 'lerTermo',
-    formatar: 'esc'
+    formatar: 'esc', cadastros: 'abrirCadastros'
   };
   for (const [parte, funcao] of Object.entries(SINAL_DE_CADA_PARTE)) {
     if (typeof N[funcao] !== 'function') {
@@ -85,10 +85,15 @@
 
   // Serviços do núcleo, para ctx.servico('nucleo.locais' | 'nucleo.ativos').
   implementacoes.set('nucleo', Object.freeze({
-    iniciar: null, parar: null, telas: {}, relatorios: {}, qr: {}, funcoes: {},
+    iniciar: null, parar: null, relatorios: {}, qr: {}, funcoes: {},
+    // Telas do núcleo vêm das partes (nucleo/cadastros.js).
+    telas: Object.freeze({ abrirCadastros: N.abrirCadastros }),
     servicos: Object.freeze({
       'nucleo.locais': () => (Array.isArray(root.cacheLocais) ? root.cacheLocais.slice() : []),
-      'nucleo.ativos': () => (Array.isArray(root.cacheAtivos) ? root.cacheAtivos.slice() : [])
+      'nucleo.ativos': () => (Array.isArray(root.cacheAtivos) ? root.cacheAtivos.slice() : []),
+      // Cadastros comuns: Promise com as linhas ativas da empresa.
+      'nucleo.pessoas': () => N.listarCadastro('pessoas'),
+      'nucleo.parceiros': () => N.listarCadastro('parceiros')
     })
   }));
 
@@ -202,6 +207,12 @@
     marca: { nome: nomeDaMarca, prefixoArquivo, site: siteAtual, aplicar: aplicarMarca },
     termo,
     formatar: N.formatarApi,
+    cadastros: Object.freeze({
+      listar: N.listarCadastro,
+      camposExtras: N.camposExtras,
+      montarRegistro: N.montarRegistro,
+      gravar: N.gravarCadastro
+    }),
     util: N.utilApi
   };
 

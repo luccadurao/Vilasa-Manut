@@ -34,6 +34,10 @@ módulo que depende de outro.
    Use o `ctx` para tudo que sai do módulo: `ctx.db` (só tabelas suas e do
    núcleo), `ctx.servico` (o que está em `consome`), `ctx.eventos`,
    `ctx.offline` e `ctx.config`. O modelo está em `test/fixtures/modulo-exemplo/`.
+   Formate data, moeda e número com `ctx.formatar` (pelo locale da empresa) e
+   leia em páginas com `Plataforma.util.paginar`. Pessoa, cliente, fornecedor,
+   centro de custo e unidade vêm dos cadastros do núcleo (FK + serviços
+   `nucleo.pessoas`/`nucleo.parceiros`): não crie tabela própria disso.
    Use `Plataforma.permissoes.pode(...)` para cada ação e `Plataforma.termo(...)`
    para textos como local/ativo (nunca "Obra" ou nome de cliente fixo). Chave
    no localStorage só por `PlataformaProduto.chave(...)`. Lançamento de campo passa pela fila do
