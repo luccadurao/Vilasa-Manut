@@ -104,7 +104,9 @@
     scripts: [],
     permissoes: {
       'relatorios.exportar': 'Exportar e imprimir os relatórios da tela atual',
-      'nucleo.todos_locais': 'Ver e lançar em todos os locais da empresa'
+      'nucleo.todos_locais': 'Ver e lançar em todos os locais da empresa',
+      'nucleo.cadastros.ver': 'Ver os cadastros comuns (pessoas, parceiros, centros de custo, unidades)',
+      'nucleo.cadastros.editar': 'Criar, editar e inativar os cadastros comuns'
     },
     // Contrato v2: o que é da plataforma (empresa, acesso, locais e ativos).
     tabelas: [
@@ -112,29 +114,42 @@
       'permissoes', 'cargos', 'cargo_permissoes', 'plataforma_usuarios',
       'migracoes_aplicadas', 'configuracoes_plataforma', 'configuracoes_sistema',
       'perfis_usuarios', 'locais', 'locais_niveis', 'obras', 'obras_base',
-      'tipos_ativo', 'equipamentos', 'equipamentos_historico', 'ativos'
+      'tipos_ativo', 'equipamentos', 'equipamentos_historico', 'ativos',
+      'pessoas', 'parceiros', 'centros_custo', 'unidades_medida', 'campos_extras'
     ],
     rpcs: ['resolver_login', 'meu_perfil', 'qr_equipamento', 'rls_auto_enable'],
     fornece: {
       'nucleo.locais': 'Locais da empresa e o local ativo',
-      'nucleo.ativos': 'Ativos (equipamentos) da empresa'
+      'nucleo.ativos': 'Ativos (equipamentos) da empresa',
+      'nucleo.pessoas': 'Pessoas da empresa (cadastro comum)',
+      'nucleo.parceiros': 'Clientes, fornecedores e prestadores (cadastro comum)'
     },
     eventos: { emite: ['nucleo.contexto_mudou'] },
     offline: {
       tabelas: ['equipamentos', 'obras'],
-      cache: ['obras_ativas', 'obras', 'equipamentos']
+      cache: ['obras_ativas', 'obras', 'equipamentos',
+        'cad_pessoas', 'cad_parceiros', 'cad_centros_custo', 'cad_unidades_medida', 'cad_campos_extras']
     },
     cargos_padrao: {
       almoxarife: ['relatorios.exportar'],
-      pcm: ['relatorios.exportar'],
-      gestor: ['relatorios.exportar', 'nucleo.todos_locais'],
-      engenheiro: ['relatorios.exportar', 'nucleo.todos_locais'],
-      admin: ['relatorios.exportar', 'nucleo.todos_locais']
+      pcm: ['relatorios.exportar', 'nucleo.cadastros.ver'],
+      gestor: ['relatorios.exportar', 'nucleo.todos_locais', 'nucleo.cadastros.ver'],
+      engenheiro: ['relatorios.exportar', 'nucleo.todos_locais', 'nucleo.cadastros.ver'],
+      admin: ['relatorios.exportar', 'nucleo.todos_locais', 'nucleo.cadastros.ver', 'nucleo.cadastros.editar']
     },
     acoes_legadas: {
       exportar_relatorios: 'relatorios.exportar'
     },
-    telas: [],
+    // A tela de cadastros é do núcleo (nucleo/cadastros.js); o rótulo vem dos termos.
+    telas: [{
+      id: 'cadastros',
+      rotulo: 'Cadastros',
+      icone: 'fa-address-book',
+      ordem: 95,
+      permissao: 'nucleo.cadastros.ver',
+      abrir: 'abrirCadastros',
+      titulo_relatorio: 'Cadastros'
+    }],
     extensoes: {}
   });
 

@@ -227,6 +227,69 @@ EXCEPTION
 END $$;
 SQL
 
+# Cadastros do núcleo (0008): só a própria empresa, ver e editar por permissão.
+if [ -n "$(sql -tA -c "SELECT to_regclass('public.pessoas')")" ]; then
+etapa "3b. cadastros: outra empresa invisível, sem permissão não lê nem grava"
+sql -1 <<'SQL'
+INSERT INTO public.pessoas (id, empresa_id, nome)
+VALUES ('a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1', '00000000-0000-4000-8000-0000000000aa', 'PESSOA DE OUTRA EMPRESA')
+ON CONFLICT (id) DO NOTHING;
+SQL
+sql -1 <<'SQL'
+SELECT set_config('request.jwt.claim.sub', '33333333-3333-4333-8333-333333333333', true);
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  INSERT INTO public.pessoas (id, nome) VALUES ('b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2', 'PESSOA DA EMPRESA 1')
+  ON CONFLICT (id) DO NOTHING;
+  IF NOT EXISTS (SELECT 1 FROM public.pessoas WHERE id = 'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2'
+                 AND empresa_id = '00000000-0000-0000-0000-000000000001') THEN
+    RAISE EXCEPTION 'admin não gravou pessoa na própria empresa';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.pessoas WHERE empresa_id <> '00000000-0000-0000-0000-000000000001') THEN
+    RAISE EXCEPTION 'admin enxergou pessoa de outra empresa';
+  END IF;
+  IF (SELECT count(*) FROM public.unidades_medida) < 6 THEN
+    RAISE EXCEPTION 'unidades comuns não vieram para a empresa 1';
+  END IF;
+  BEGIN
+    INSERT INTO public.pessoas (nome, empresa_id) VALUES ('INVASOR', '00000000-0000-4000-8000-0000000000aa');
+    RAISE EXCEPTION 'admin gravou pessoa em outra empresa';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    DELETE FROM public.pessoas WHERE id = 'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2';
+    RAISE EXCEPTION 'apagar pessoa pelo app precisava ser recusado';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
+SQL
+sql -1 <<'SQL'
+SELECT set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', true);
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.pessoas) THEN
+    RAISE EXCEPTION 'mecânico sem nucleo.cadastros.ver leu pessoas';
+  END IF;
+  BEGIN
+    INSERT INTO public.pessoas (nome) VALUES ('SEM PERMISSAO');
+    RAISE EXCEPTION 'mecânico sem nucleo.cadastros.editar gravou pessoa';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
+SQL
+sql -1 <<'SQL'
+SET LOCAL ROLE anon;
+DO $$
+BEGIN
+  PERFORM 1 FROM public.pessoas;
+  RAISE EXCEPTION 'anon leu pessoas';
+EXCEPTION WHEN insufficient_privilege THEN NULL;
+END $$;
+SQL
+fi
+
 ultima="${migracoes[${#migracoes[@]}-1]}"
 reversao="$(reversao_de "$ultima")"
 etapa "4. reversão da última migração: $(basename "$ultima")"
