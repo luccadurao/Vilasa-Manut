@@ -21,7 +21,7 @@ já existe), comentários, mensagens de commit, títulos e textos de PR, telas.
 - `nucleo/` — núcleo da plataforma: registro de módulos, contrato, permissões,
   carregador, QR, cadastro de ativos. `nucleo/tipos.js` define o contrato (JSDoc).
   O núcleo é dividido em partes (`base`, `resolver`, `permissoes`, `sessao`,
-  `telas`, `marca`, `carregador`, `termos`), carregadas nessa ordem antes de
+  `telas`, `marca`, `carregador`, `termos`, `formatar`, `cadastros`), carregadas nessa ordem antes de
   `nucleo/nucleo.js`, que monta o `Plataforma`. As partes conversam por um objeto
   interno que some do `window` no fim; parte nova entra na lista de
   `scripts/carregar-sandbox.js`, no `index.html`, no `qr.html` e no `sw.js`.
@@ -56,6 +56,13 @@ já existe), comentários, mensagens de commit, títulos e textos de PR, telas.
   A tela dos 7 módulos atuais ainda vive no arquivo da raiz que o manifesto
   aponta (`os_rep.js`, `frota.js`, `pcm_sap.js`, `estoque.js`, `diesel.js`,
   `kpis.js`, `admin.js`), por funções globais (compatibilidade, com aviso).
+- Base comum do núcleo: `Plataforma.formatar` (data, hora, moeda, número e
+  CPF/CNPJ pelo locale/moeda/fuso da empresa; nunca `toLocaleString('pt-BR')`
+  fixo em código novo), `Plataforma.util` (`esc`, `paginar`) e os cadastros
+  `pessoas`, `parceiros`, `centros_custo`, `unidades_medida` e `campos_extras`
+  (tela "Cadastros", permissões `nucleo.cadastros.*`). Módulo novo usa esses
+  cadastros por FK (`empresa_id`, `id`); não cria tabela própria de pessoa,
+  cliente, fornecedor, centro de custo ou unidade.
 - `offline_sync.js` — fila offline (por empresa e módulo) e cache.
 - `sw.js` — service worker; `nucleo/versao.js` — versão do app servido.
 - `banco/migracoes/` — migrações numeradas; `banco/migracoes/reverter/` — reversões;

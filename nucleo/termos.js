@@ -30,7 +30,16 @@
     'local.nivel1.genero': 'm',
     'ativo': 'Ativo',
     'ativo.plural': 'Ativos',
-    'os': 'Ordem de Serviço'
+    'os': 'Ordem de Serviço',
+    'pessoa': 'Pessoa',
+    'pessoa.plural': 'Pessoas',
+    'parceiro': 'Parceiro',
+    'parceiro.plural': 'Parceiros',
+    'centro_custo': 'Centro de custo',
+    'centro_custo.plural': 'Centros de custo',
+    'unidade': 'Unidade',
+    'unidade.plural': 'Unidades',
+    'documento': 'CPF/CNPJ'
   };
 
   /**

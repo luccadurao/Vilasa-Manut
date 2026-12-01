@@ -142,6 +142,7 @@ function valorDoTipo(valor, tipo) {
  * @property {string} sql texto de todas as migrações, em ordem
  * @property {string} offlineSync texto de offline_sync.js
  * @property {(src: string) => string} ler texto de um arquivo do site ('' se não existe)
+ * @property {string[]} [nucleo] texto dos arquivos nucleo/*.js (funções das telas do núcleo)
  */
 
 /**
@@ -305,8 +306,11 @@ function validarContratoV2(manifestos, fontes) {
     }
 
     // 8. funções citadas existem
-    if (m.embutido) continue;
-    const textos = lista((m.scripts || []).map((/** @type {any} */ s) => s && s.src)).map((src) => fontes.ler(src));
+    // O núcleo embutido não tem scripts: as funções dele moram nas partes (nucleo/*.js).
+    if (m.embutido && !Array.isArray(fontes.nucleo)) continue;
+    const textos = m.embutido
+      ? lista(fontes.nucleo)
+      : lista((m.scripts || []).map((/** @type {any} */ s) => s && s.src)).map((src) => fontes.ler(src));
     const comum = fontes.ler(FONTE_COMUM);
     const qrHtml = fontes.paginas.qr;
     /**

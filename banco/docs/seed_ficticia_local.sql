@@ -3,8 +3,8 @@
 -- Não é migração. Não rode no Supabase de produção nem no de homologação
 -- se esse banco já tiver dados reais.
 --
--- Cria uma obra, uma máquina e três perfis fictícios (mecânico, almoxarife
--- e uma empresa com versão mínima própria). Os testes_0005.sql só leem.
+-- Cria uma obra, uma máquina, uma empresa com versão mínima própria e três
+-- perfis fictícios (mecânico, almoxarife e administrador). Os testes_0005.sql só leem.
 -- Idempotente.
 -- =============================================================================
 SET search_path = '';
@@ -12,7 +12,8 @@ SET search_path = '';
 INSERT INTO auth.users (id)
 VALUES
   ('11111111-1111-4111-8111-111111111111'),
-  ('22222222-2222-4222-8222-222222222222')
+  ('22222222-2222-4222-8222-222222222222'),
+  ('33333333-3333-4333-8333-333333333333')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.empresas (id, codigo, nome, versao_minima_app)
@@ -79,6 +80,18 @@ FROM (
       true,
       '22222222-2222-4222-8222-222222222222'::uuid,
       'alm-fict@vilasa.invalid',
+      '00000000-0000-0000-0000-000000000001'::uuid
+    ),
+    (
+      'c0c0c0c0-c0c0-4c0c-8c0c-c0c0c0c0c0c0'::uuid,
+      'ADM-FICT',
+      'Administrador Fictício',
+      'ficticia-nao-e-senha',
+      '["admin"]'::jsonb,
+      '["TODAS"]'::jsonb,
+      true,
+      '33333333-3333-4333-8333-333333333333'::uuid,
+      'adm-fict@vilasa.invalid',
       '00000000-0000-0000-0000-000000000001'::uuid
     )
 ) AS s(id, matricula, nome, senha_acesso, cargos_lista, obras_permitidas, ativo, auth_user_id, email_login, empresa_id)

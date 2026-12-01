@@ -111,6 +111,37 @@
     get usuario() { return estado.usuarioLogado; },
     /** Id do local ativo, ou 'TODAS' quando nenhum foi escolhido. */
     get localAtivoId() { return estado.localAtivoId; },
+    /**
+     * Empresa da sessão, com os padrões regionais preenchidos
+     * (locale pt-BR, moeda BRL, fuso America/Sao_Paulo). Null sem login.
+     */
+    get empresa() {
+      const u = estado.usuarioLogado;
+      const e = u && u.empresa && typeof u.empresa === 'object' ? u.empresa : null;
+      if (!e) return null;
+      const P = root.Plataforma;
+      const r = P && P.formatar ? P.formatar.regional(u) : { locale: 'pt-BR', moeda: 'BRL', fuso: 'America/Sao_Paulo' };
+      return Object.freeze(Object.assign({}, e, { id: e.id != null ? String(e.id) : (u.empresa_id || null) }, r));
+    },
+    /** Local ativo e locais liberados para a pessoa ([] = todos). */
+    get local() {
+      const u = estado.usuarioLogado;
+      const lista = u && Array.isArray(u.locais_permitidos) ? u.locais_permitidos
+        : (u && Array.isArray(u.obras_permitidas) ? u.obras_permitidas : []);
+      return Object.freeze({ ativoId: estado.localAtivoId, permitidos: Object.freeze(lista.map(String)) });
+    },
+    /** Módulos ligados para a empresa (ids), na ordem que a sessão trouxe. */
+    get modulos() {
+      const u = estado.usuarioLogado;
+      const lista = u && Array.isArray(u.modulos) ? u.modulos : [];
+      return Object.freeze(lista.map((/** @type {any} */ m) => (typeof m === 'string' ? m : m && m.id)).filter(Boolean).map(String));
+    },
+    /** O aparelho acha que tem rede (navigator.onLine). */
+    get online() {
+      return !(root.navigator && root.navigator.onLine === false);
+    },
+    /** Versão do app servido (nucleo/versao.js). */
+    get versaoApp() { return root.PLATAFORMA_VERSAO_APP || null; },
     /** Campos oficiais guardados aqui. */
     campos: () => Object.keys(INICIAIS),
     /** Nomes antigos aceitos como apelido: { antigo: oficial }. */
