@@ -2,7 +2,8 @@
 // ============================================================================
 // NÚCLEO DA PLATAFORMA — montagem
 // Junta as partes (nucleo/base.js, resolver.js, permissoes.js, sessao.js,
-// telas.js, marca.js, carregador.js e termos.js), registra o manifesto do
+// telas.js, marca.js, carregador.js, termos.js, formatar.js, cadastros.js e
+// servicos.js), registra o manifesto do
 // núcleo e publica window.Plataforma. Carregue por último entre elas.
 // Nenhuma parte cita módulo de produto pelo nome: o núcleo só percorre o
 // que cada manifesto registrou.
@@ -24,7 +25,7 @@
   const SINAL_DE_CADA_PARTE = {
     base: 'registrar', resolver: 'resolver', permissoes: 'pode', sessao: 'lerSessao',
     telas: 'abrirTela', marca: 'urlCanonica', carregador: 'carregar', termos: 'lerTermo',
-    formatar: 'esc', cadastros: 'abrirCadastros'
+    formatar: 'esc', cadastros: 'abrirCadastros', servicos: 'iniciarSininho'
   };
   for (const [parte, funcao] of Object.entries(SINAL_DE_CADA_PARTE)) {
     if (typeof N[funcao] !== 'function') {
@@ -92,7 +93,11 @@
       'nucleo.ativos': () => (Array.isArray(root.cacheAtivos) ? root.cacheAtivos.slice() : []),
       // Cadastros comuns: Promise com as linhas ativas da empresa.
       'nucleo.pessoas': () => N.listarCadastro('pessoas'),
-      'nucleo.parceiros': () => N.listarCadastro('parceiros')
+      'nucleo.parceiros': () => N.listarCadastro('parceiros'),
+      // Serviços comuns (nucleo/servicos.js): objetos com as funções.
+      'nucleo.anexos': () => N.anexosApi,
+      'nucleo.notificacoes': () => N.notificacoesApi,
+      'nucleo.calendario': () => N.calendarioApi
     })
   }));
 
@@ -141,7 +146,8 @@
     offline: {
       tabelas: ['equipamentos', 'obras'],
       cache: ['obras_ativas', 'obras', 'equipamentos',
-        'cad_pessoas', 'cad_parceiros', 'cad_centros_custo', 'cad_unidades_medida', 'cad_campos_extras']
+        'cad_pessoas', 'cad_parceiros', 'cad_centros_custo', 'cad_unidades_medida', 'cad_campos_extras',
+        'cad_feriados', 'cad_turnos', 'notificacoes', 'notificacoes_lidas']
     },
     cargos_padrao: {
       mecanico: ['nucleo.anexos.ver', 'nucleo.anexos.enviar'],
@@ -226,7 +232,10 @@
       montarRegistro: N.montarRegistro,
       gravar: N.gravarCadastro
     }),
-    util: N.utilApi
+    util: N.utilApi,
+    anexos: N.anexosApi,
+    notificacoes: N.notificacoesApi,
+    calendario: N.calendarioApi
   };
 
   root.Plataforma = api;

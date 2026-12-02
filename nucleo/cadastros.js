@@ -1,6 +1,7 @@
 // @ts-check
 // ============================================================================
-// NÚCLEO — CADASTROS COMUNS: pessoas, parceiros, centros de custo e unidades
+// NÚCLEO — CADASTROS COMUNS: pessoas, parceiros, centros de custo, unidades,
+// feriados e turnos
 // Parte do núcleo (ver nucleo/nucleo.js, que monta a API pública).
 //
 // A tela "Cadastros" (sec-cadastros) é do núcleo: qualquer módulo (Vendas,
@@ -8,6 +9,9 @@
 // Ler exige nucleo.cadastros.ver; gravar, nucleo.cadastros.editar (o banco
 // confere o mesmo na RLS da 0008). Nada é apagado: inativar e reativar.
 // Leitura pelo cache offline; gravação só com rede (não é lançamento de campo).
+// Feriados e turnos (0010) qualquer usuário da empresa lê (o dia útil usa);
+// gravar segue nucleo.cadastros.editar. O botão "Histórico" lê a auditoria
+// (0010) e só aparece com nucleo.auditoria.ver.
 // ============================================================================
 
 /**
@@ -27,7 +31,7 @@
    * @property {string} chave
    * @property {string} rotulo
    * @property {boolean} [obrigatorio]
-   * @property {'texto' | 'email' | 'documento' | 'tipos' | 'pai' | 'grandeza'} [tipo]
+   * @property {'texto' | 'email' | 'documento' | 'tipos' | 'pai' | 'grandeza' | 'data' | 'hora' | 'dias' | 'local'} [tipo]
    */
 
   /**
@@ -38,10 +42,12 @@
    * @property {string} ordem coluna de ordenação
    * @property {CampoCadastro[]} campos
    * @property {string[]} colunas colunas mostradas na lista
+   * @property {boolean} [semExtras] a tabela não tem a coluna extras
    */
 
   const TIPOS_PARCEIRO = ['cliente', 'fornecedor', 'prestador'];
   const GRANDEZAS = ['quantidade', 'massa', 'volume', 'tempo', 'distancia', 'area', 'energia'];
+  const DIAS_SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
   /** @type {Record<string, EntidadeCadastro>} */
   const ENTIDADES = {
@@ -85,6 +91,25 @@
         { chave: 'grandeza', rotulo: 'Grandeza', tipo: 'grandeza' }
       ],
       colunas: ['sigla', 'nome', 'grandeza']
+    },
+    feriados: {
+      tabela: 'feriados', cache: 'cad_feriados', termo: 'feriado.plural', ordem: 'data', semExtras: true,
+      campos: [
+        { chave: 'data', rotulo: 'Data', tipo: 'data', obrigatorio: true },
+        { chave: 'nome', rotulo: 'Nome', obrigatorio: true },
+        { chave: 'local_id', rotulo: 'Só no local', tipo: 'local' }
+      ],
+      colunas: ['data', 'nome', 'local_id']
+    },
+    turnos: {
+      tabela: 'turnos', cache: 'cad_turnos', termo: 'turno.plural', ordem: 'nome',
+      campos: [
+        { chave: 'nome', rotulo: 'Nome', obrigatorio: true },
+        { chave: 'inicio', rotulo: 'Início', tipo: 'hora', obrigatorio: true },
+        { chave: 'fim', rotulo: 'Fim', tipo: 'hora', obrigatorio: true },
+        { chave: 'dias', rotulo: 'Dias', tipo: 'dias', obrigatorio: true }
+      ],
+      colunas: ['nome', 'inicio', 'fim', 'dias']
     }
   };
 
@@ -98,6 +123,8 @@
     extras: [],
     /** @type {any | null} */
     editando: null,
+    /** @type {{ id: string, linhas: any[] } | null} */
+    historico: null,
     mensagem: ''
   };
 
@@ -122,6 +149,12 @@
     }
     if (root.db) return root.db;
     throw new Error('sem conexão com o banco');
+  }
+
+  /** Locais da empresa (cache do núcleo), para o feriado de um local só. */
+  /** @returns {any[]} */
+  function locais() {
+    return Array.isArray(root.cacheLocais) ? root.cacheLocais : [];
   }
 
   /**
@@ -192,7 +225,16 @@
         registro[campo.chave] = v;
         continue;
       }
+      if (campo.tipo === 'dias') {
+        v = Array.from(new Set((Array.isArray(v) ? v : []).map(Number)))
+          .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6).sort((a, b) => a - b);
+        if (campo.obrigatorio && v.length === 0) erros.push('Escolha ao menos um dia.');
+        registro[campo.chave] = v;
+        continue;
+      }
       v = typeof v === 'string' ? v.trim() : v;
+      if (campo.tipo === 'data' && v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) erros.push(`${campo.rotulo} inválida.`);
+      if (campo.tipo === 'hora' && v && !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(v)) erros.push(`${campo.rotulo} inválida.`);
       if (campo.tipo === 'documento' && typeof v === 'string') v = v.replace(/[^\dA-Za-z]/g, '');
       if (campo.tipo === 'email' && v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) erros.push(`${campo.rotulo} inválido.`);
       if (campo.obrigatorio && (v == null || v === '')) erros.push(`Preencha ${campo.rotulo}.`);
@@ -216,7 +258,7 @@
       }
       extrasValor[c.chave] = v;
     }
-    registro.extras = extrasValor;
+    if (!def.semExtras) registro.extras = extrasValor;
     return { registro, erros };
   }
 
@@ -239,7 +281,7 @@
       : await tabela.insert([registro]).select().maybeSingle();
     if (r && r.error) {
       const msg = String(r.error.message || r.error);
-      if (/duplicate key|unique/i.test(msg)) throw new Error('Já existe um cadastro com esse código ou sigla.');
+      if (/duplicate key|unique/i.test(msg)) throw new Error('Já existe um cadastro com esse código, sigla, nome ou data.');
       throw new Error(msg);
     }
     // RLS barrou em silêncio (0 linhas): não dizer "Salvo".
@@ -265,6 +307,14 @@
     const v = linha[coluna];
     if (coluna === 'documento') return P && P.formatar ? P.formatar.documento(v) : String(v || '');
     if (coluna === 'tipos') return Array.isArray(v) ? v.join(', ') : '';
+    if (coluna === 'dias') return Array.isArray(v) ? v.map((d) => DIAS_SEMANA[Number(d)] || '?').join(', ') : '';
+    if (coluna === 'data') return P && P.formatar ? P.formatar.data(v) : String(v || '');
+    if (coluna === 'inicio' || coluna === 'fim') return v ? String(v).slice(0, 5) : '—';
+    if (coluna === 'local_id') {
+      if (!v) return 'Todos';
+      const l = locais().find((x) => String(x.id) === String(v));
+      return l ? String(l.nome || l.codigo || v) : String(v);
+    }
     return v == null || v === '' ? '—' : String(v);
   }
 
@@ -311,6 +361,19 @@
       return `<label class="block text-xs font-bold text-slate-600">${rotulo}<select name="${nome}" class="${base}">${GRANDEZAS.map((g) =>
         `<option value="${esc(g)}" ${(atual || 'quantidade') === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></label>`;
     }
+    if (campo.tipo === 'dias') {
+      const marcados = (Array.isArray(atual) ? atual : [1, 2, 3, 4, 5]).map(Number);
+      return `<fieldset class="text-xs"><legend class="font-bold text-slate-600 mb-1">${rotulo}</legend>${DIAS_SEMANA.map((d, i) =>
+        `<label class="mr-2"><input type="checkbox" data-dia="${i}" ${marcados.includes(i) ? 'checked' : ''}> ${esc(d)}</label>`).join('')}</fieldset>`;
+    }
+    if (campo.tipo === 'local') {
+      return `<label class="block text-xs font-bold text-slate-600">${rotulo}<select name="${nome}" class="${base}"><option value="">Todos</option>${locais().map((l) =>
+        `<option value="${esc(l.id)}" ${String(atual) === String(l.id) ? 'selected' : ''}>${esc(l.nome || l.codigo || l.id)}</option>`).join('')}</select></label>`;
+    }
+    if (campo.tipo === 'data' || campo.tipo === 'hora') {
+      const valor = atual == null ? '' : (campo.tipo === 'hora' ? String(atual).slice(0, 5) : String(atual).slice(0, 10));
+      return `<label class="block text-xs font-bold text-slate-600">${rotulo}<input name="${nome}" type="${campo.tipo === 'data' ? 'date' : 'time'}" value="${esc(valor)}" class="${base}"></label>`;
+    }
     const tipoInput = campo.tipo === 'email' ? 'email' : 'text';
     return `<label class="block text-xs font-bold text-slate-600">${rotulo}<input name="${nome}" type="${tipoInput}" value="${esc(atual == null ? '' : atual)}" class="${base}"></label>`;
   }
@@ -354,7 +417,7 @@
     const editar = pode('nucleo.cadastros.editar');
     const abas = Object.keys(ENTIDADES).map((id) =>
       `<button data-cad="aba" data-aba="${esc(id)}" class="px-3 py-1.5 rounded-xl text-xs font-black ${estado.aba === id ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'}">${esc(termo(ENTIDADES[id].termo))}</button>`).join('');
-    sec.innerHTML = htmlTela(def, editar, abas);
+    sec.innerHTML = htmlTela(def, editar, abas) + htmlHistorico();
     desenharLinhas();
     ligarEventos(sec);
   }
@@ -366,10 +429,12 @@
     if (!corpoTabela) return;
     const def = ENTIDADES[estado.aba];
     const editar = pode('nucleo.cadastros.editar');
+    const verHistorico = pode('nucleo.auditoria.ver');
     const linhas = linhasFiltradas();
     corpoTabela.innerHTML = linhas.length ? linhas.map((l) => `<tr class="border-t border-slate-200 ${l.ativo === false ? 'opacity-50' : ''}">
         ${def.colunas.map((c) => `<td class="p-2">${esc(valorNaLista(l, c))}</td>`).join('')}
-        <td class="p-2 text-right whitespace-nowrap">${editar ? `
+        <td class="p-2 text-right whitespace-nowrap">${verHistorico ? `
+          <button data-cad="historico" data-id="${esc(l.id)}" class="text-xs font-bold text-slate-600 mr-2">Histórico</button>` : ''}${editar ? `
           <button data-cad="editar" data-id="${esc(l.id)}" class="text-xs font-bold text-blue-700">Editar</button>
           <button data-cad="ativo" data-id="${esc(l.id)}" class="text-xs font-bold ${l.ativo === false ? 'text-emerald-700' : 'text-rose-700'} ml-2">${l.ativo === false ? 'Reativar' : 'Inativar'}</button>` : ''}</td>
       </tr>`).join('') : `<tr><td class="p-3 text-slate-500 text-sm" colspan="${def.colunas.length + 1}">Nada cadastrado.</td></tr>`;
@@ -415,6 +480,9 @@
     valores.tipos = Array.from(form.querySelectorAll('[data-tipo]'))
       .filter((/** @type {any} */ el) => el.checked)
       .map((/** @type {any} */ el) => el.getAttribute('data-tipo'));
+    valores.dias = Array.from(form.querySelectorAll('[data-dia]'))
+      .filter((/** @type {any} */ el) => el.checked)
+      .map((/** @type {any} */ el) => Number(el.getAttribute('data-dia')));
     return valores;
   }
 
@@ -428,7 +496,9 @@
       const alvo = ev.target && ev.target.closest ? ev.target.closest('[data-cad]') : null;
       if (!alvo) return;
       const acao = alvo.getAttribute('data-cad');
-      if (acao === 'aba') { estado.aba = alvo.getAttribute('data-aba'); estado.editando = null; estado.mensagem = ''; carregarAba(); }
+      if (acao === 'aba') { estado.aba = alvo.getAttribute('data-aba'); estado.editando = null; estado.historico = null; estado.mensagem = ''; carregarAba(); }
+      if (acao === 'historico') abrirHistorico(alvo.getAttribute('data-id'));
+      if (acao === 'fechar-historico') { estado.historico = null; desenhar(); }
       if (acao === 'novo') { estado.editando = { ativo: true }; estado.mensagem = ''; desenhar(); }
       if (acao === 'cancelar') { estado.editando = null; desenhar(); }
       if (acao === 'editar') { estado.editando = estado.linhas.find((l) => String(l.id) === alvo.getAttribute('data-id')) || null; desenhar(); }
@@ -458,6 +528,7 @@
    */
   async function salvarFormulario(form) {
     const { registro, erros } = montarRegistro(estado.aba, valoresDoFormulario(form), estado.extras);
+    if (ENTIDADES[estado.aba].semExtras) return gravarDoFormulario(registro, erros);
     // Extras que a tela não mostra (campo inativado, chave de outro módulo) ficam.
     const anteriores = estado.editando && estado.editando.extras && typeof estado.editando.extras === 'object' ? estado.editando.extras : {};
     const daTela = new Set(estado.extras.map((/** @type {any} */ c) => c.chave));
@@ -465,6 +536,14 @@
     const mantidos = {};
     for (const [k, v] of Object.entries(anteriores)) if (!daTela.has(k)) mantidos[k] = v;
     registro.extras = Object.assign(mantidos, registro.extras);
+    return gravarDoFormulario(registro, erros);
+  }
+
+  /**
+   * @param {Record<string, any>} registro
+   * @param {string[]} erros
+   */
+  async function gravarDoFormulario(registro, erros) {
     if (erros.length) { estado.mensagem = erros.join(' '); desenhar(); return; }
     try {
       const id = estado.editando && estado.editando.id ? String(estado.editando.id) : null;
@@ -492,6 +571,60 @@
       estado.mensagem = /** @type {Error} */ (e).message || String(e);
       desenhar();
     }
+  }
+
+  /**
+   * Campos que mudaram entre o antes e o depois (sem as datas de controle).
+   * @param {any} antes
+   * @param {any} depois
+   */
+  function camposMudados(antes, depois) {
+    const a = antes && typeof antes === 'object' ? antes : {};
+    const d = depois && typeof depois === 'object' ? depois : {};
+    return Array.from(new Set(Object.keys(a).concat(Object.keys(d))))
+      .filter((k) => k !== 'atualizado_em' && k !== 'criado_em' && JSON.stringify(a[k]) !== JSON.stringify(d[k]));
+  }
+
+  /**
+   * Lê a auditoria de um registro da aba atual (precisa de rede).
+   * @param {string | null} id
+   */
+  async function abrirHistorico(id) {
+    if (!id || !pode('nucleo.auditoria.ver')) return;
+    try {
+      if (root.navigator && root.navigator.onLine === false) throw new Error('O histórico precisa de internet.');
+      const r = await cliente().from('auditoria').select('acao, antes, depois, auth_user_id, em')
+        .eq('tabela', ENTIDADES[estado.aba].tabela).eq('registro_id', String(id))
+        .order('em', { ascending: false }).limit(100);
+      if (r && r.error) throw new Error(r.error.message || String(r.error));
+      estado.historico = { id: String(id), linhas: r && Array.isArray(r.data) ? r.data : [] };
+      estado.mensagem = '';
+    } catch (e) {
+      estado.historico = null;
+      estado.mensagem = /** @type {Error} */ (e).message || String(e);
+    }
+    desenhar();
+  }
+
+  function htmlHistorico() {
+    if (!estado.historico) return '';
+    const P = plataforma();
+    const quando = (/** @type {any} */ v) => (P && P.formatar ? P.formatar.dataHora(v) : String(v || ''));
+    const nomeAcao = { INSERT: 'Criado', UPDATE: 'Alterado', DELETE: 'Apagado' };
+    const linhas = estado.historico.linhas;
+    return `<div data-cad="historico-painel" class="mt-4 bg-white border border-slate-200 rounded-xl p-3">
+      <div class="flex justify-between items-center mb-2">
+        <h3 class="text-sm font-black">Histórico</h3>
+        <button data-cad="fechar-historico" class="text-xs font-bold text-slate-600">Fechar</button>
+      </div>
+      ${linhas.length ? `<ul class="text-xs space-y-1.5">${linhas.map((h) => {
+        const mudou = h.acao === 'UPDATE' ? camposMudados(h.antes, h.depois) : [];
+        return `<li class="border-t border-slate-100 pt-1.5"><span class="font-bold">${esc(/** @type {any} */ (nomeAcao)[h.acao] || h.acao)}</span>
+          <span class="text-slate-500">${esc(quando(h.em))}</span>
+          ${mudou.length ? `<div class="text-slate-600">${mudou.map((k) => `${esc(k)}: ${esc(JSON.stringify(h.antes ? h.antes[k] : null))} → ${esc(JSON.stringify(h.depois ? h.depois[k] : null))}`).join('<br>')}</div>` : ''}
+        </li>`;
+      }).join('')}</ul>` : '<div class="text-xs text-slate-500">Sem alterações registradas.</div>'}
+    </div>`;
   }
 
   let geracao = 0;
@@ -528,6 +661,8 @@
     camposExtras,
     montarRegistro,
     gravarCadastro,
+    camposMudados,
+    clienteBanco: cliente,
     ENTIDADES_CADASTRO: ENTIDADES
   });
 })(/** @type {any} */ (typeof globalThis !== 'undefined' ? globalThis : window));

@@ -367,6 +367,42 @@
  * @property {{ listar: (entidade: string, opcoes?: { inativos?: boolean }) => Promise<any[]>, camposExtras: (entidade: string) => Promise<any[]>, montarRegistro: (entidade: string, valores: Record<string, any>, extras: any[]) => { registro: Record<string, any>, erros: string[] }, gravar: (entidade: string, registro: Record<string, any>, id: string | null) => Promise<any> }} cadastros cadastros comuns do núcleo
  * @property {ApiContexto} [contexto]
  * @property {ApiMarca} marca
+ * @property {ApiAnexos} anexos anexos de qualquer registro (Storage privado, 0010)
+ * @property {ApiNotificacoes} notificacoes avisos para perfil ou cargo e o sininho (0010)
+ * @property {ApiCalendario} calendario feriados e dia útil (0010)
+ */
+
+/**
+ * Anexos (nucleo/servicos.js). Caminho no Storage:
+ * <empresa_id>/<modulo>/<tabela>/<registro>/<arquivo>.
+ * @typedef {Object} ApiAnexos
+ * @property {(p: { modulo: string, tabela: string, registroId: string | number, arquivo: any }) => Promise<any>} enviar exige rede e nucleo.anexos.enviar
+ * @property {(modulo: string, tabela: string, registroId: string | number) => Promise<any[]>} listar anexos ativos do registro
+ * @property {(caminho: string, segundos?: number) => Promise<string | null>} url endereço assinado e temporário
+ * @property {(id: string) => Promise<any>} inativar nada é apagado
+ * @property {(arquivo: any) => string | null} problemaDoArquivo tamanho e tipo, antes de enviar
+ * @property {number} LIMITE bytes (10 MB)
+ * @property {readonly string[]} TIPOS tipos aceitos
+ */
+
+/**
+ * Notificações (nucleo/servicos.js).
+ * @typedef {Object} ApiNotificacoes
+ * @property {() => Promise<any[]>} listar avisos do usuário com "lida", mais novos primeiro (cache offline)
+ * @property {(lista: any[]) => number} contarNaoLidas
+ * @property {(id: string) => Promise<boolean>} marcarLida exige rede
+ * @property {(p: { modulo: string, titulo: string, texto?: string, paraPerfil?: string, paraCargo?: string, link?: any }) => Promise<any>} enviar exige rede e nucleo.notificacoes.enviar
+ * @property {(el: any) => Promise<void> | undefined} iniciarSininho
+ * @property {() => void} pararSininho
+ * @property {() => Promise<void>} atualizarSininho
+ */
+
+/**
+ * Calendário (nucleo/servicos.js). Mesma regra de public.dia_util.
+ * @typedef {Object} ApiCalendario
+ * @property {() => Promise<any[]>} feriados feriados ativos da empresa (cache offline)
+ * @property {(data: unknown, localId?: string | null) => Promise<boolean>} diaUtil
+ * @property {(data: unknown, feriados: any[], localId?: string | null) => boolean} ehDiaUtil sem ler o banco
  */
 
 export {};

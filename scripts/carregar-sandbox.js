@@ -5,7 +5,7 @@ const path = require('path');
 const vm = require('vm');
 
 /** Partes do núcleo, na ordem de carga (antes de nucleo/nucleo.js). */
-const PARTES_DO_NUCLEO = ['base', 'resolver', 'permissoes', 'sessao', 'telas', 'marca', 'carregador', 'termos', 'formatar', 'cadastros'];
+const PARTES_DO_NUCLEO = ['base', 'resolver', 'permissoes', 'sessao', 'telas', 'marca', 'carregador', 'termos', 'formatar', 'cadastros', 'servicos'];
 
 /**
  * Carrega o núcleo (e, por padrão, os manifestos) num sandbox, sem navegador e sem rede.
