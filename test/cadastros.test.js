@@ -156,3 +156,13 @@ test('feriados e turnos (0010): sem extras no feriado, dias de 0 a 6 e hora vál
   assert.deepEqual(JSON.parse(JSON.stringify(turno.registro.extras)), {});
   assert.match(m('turnos', { nome: 'X', inicio: '25:00', fim: '17:00', dias: [] }, []).erros.join(' '), /Início inválida.*dia|dia.*Início inválida/);
 });
+
+test('histórico: campos mudados pegam texto, lista e jsonb e ignoram as datas de controle', () => {
+  const { Plataforma } = abrir(['nucleo.auditoria.ver']);
+  const mudou = Plataforma.cadastros.camposMudados(
+    { nome: 'A', tipos: ['cliente'], extras: { a: 1 }, atualizado_em: '1', criado_em: '1', igual: 3 },
+    { nome: 'B', tipos: ['cliente', 'fornecedor'], extras: { a: 2 }, atualizado_em: '2', criado_em: '2', igual: 3 }
+  );
+  assert.deepEqual(Array.from(mudou).sort(), ['extras', 'nome', 'tipos']);
+  assert.equal(Plataforma.cadastros.camposMudados(null, { nome: 'X' }).length, 1);
+});

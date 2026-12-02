@@ -196,12 +196,16 @@
    * com "lida" marcada. O banco só devolve o que é dele.
    */
   async function listarNotificacoes() {
-    const [avisos, lidas] = await Promise.all([
-      lerComCache('notificacoes', () => cliente().from('notificacoes')
-        .select('id, modulo_id, titulo, texto, link, criado_em, para_perfil, para_cargo')
-        .order('criado_em', { ascending: false }).limit(50)),
-      lerComCache('notificacoes_lidas', () => cliente().from('notificacoes_lidas').select('notificacao_id'))
-    ]);
+    const avisos = await lerComCache('notificacoes', () => cliente().from('notificacoes')
+      .select('id, modulo_id, titulo, texto, link, criado_em, para_perfil, para_cargo')
+      .order('criado_em', { ascending: false }).limit(50));
+    const ids = avisos.map((a) => a && a.id).filter(Boolean);
+    // Só as marcações dos avisos listados: a tabela só cresce e o Supabase
+    // corta em 1000 linhas.
+    const lidas = ids.length
+      ? await lerComCache('notificacoes_lidas', () => cliente().from('notificacoes_lidas')
+        .select('notificacao_id').in('notificacao_id', ids))
+      : [];
     const jaLidas = new Set(lidas.map((l) => String(l && l.notificacao_id)));
     return avisos.map((a) => Object.assign({}, a, { lida: jaLidas.has(String(a.id)) }));
   }
@@ -228,17 +232,18 @@
    */
   async function enviarNotificacao(p) {
     if (!pode('nucleo.notificacoes.enviar')) throw new Error('Seu perfil não pode enviar avisos.');
-    const { modulo, titulo } = p || /** @type {any} */ ({});
+    const q = p || /** @type {any} */ ({});
+    const { modulo, titulo } = q;
     if (!String(titulo || '').trim()) throw new Error('Aviso sem título.');
-    if (!p.paraPerfil === !p.paraCargo) throw new Error('Escolha uma pessoa ou um cargo para o aviso.');
+    if (!q.paraPerfil === !q.paraCargo) throw new Error('Escolha uma pessoa ou um cargo para o aviso.');
     exigirRede('Enviar aviso');
     const r = await cliente().rpc('notificar', {
       p_modulo: modulo,
       p_titulo: titulo,
-      p_texto: p.texto || null,
-      p_para_perfil: p.paraPerfil || null,
-      p_para_cargo: p.paraCargo || null,
-      p_link: p.link || null
+      p_texto: q.texto || null,
+      p_para_perfil: q.paraPerfil || null,
+      p_para_cargo: q.paraCargo || null,
+      p_link: q.link || null
     });
     if (r && r.error) throw new Error(r.error.message || String(r.error));
     return r ? r.data : null;
@@ -352,7 +357,11 @@
    * @returns {string | null}
    */
   function dataDeCalendario(valor) {
-    if (typeof valor === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(valor)) return valor;
+    if (typeof valor === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(valor)) {
+      // '2026-02-31' passa na regex, mas não existe (o banco recusaria).
+      const d = new Date(`${valor}T12:00:00Z`);
+      return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === valor ? valor : null;
+    }
     const d = valor instanceof Date ? valor : (valor == null || valor === '' ? null : new Date(/** @type {any} */ (valor)));
     if (!d || Number.isNaN(d.getTime())) return null;
     const fuso = N.regional ? N.regional().fuso : 'America/Sao_Paulo';

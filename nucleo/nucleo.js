@@ -230,7 +230,8 @@
       listar: N.listarCadastro,
       camposExtras: N.camposExtras,
       montarRegistro: N.montarRegistro,
-      gravar: N.gravarCadastro
+      gravar: N.gravarCadastro,
+      camposMudados: N.camposMudados
     }),
     util: N.utilApi,
     anexos: N.anexosApi,

@@ -97,7 +97,7 @@
       campos: [
         { chave: 'data', rotulo: 'Data', tipo: 'data', obrigatorio: true },
         { chave: 'nome', rotulo: 'Nome', obrigatorio: true },
-        { chave: 'local_id', rotulo: 'Só no local', tipo: 'local' }
+        { chave: 'local_id', rotulo: 'Só em', tipo: 'local' }
       ],
       colunas: ['data', 'nome', 'local_id']
     },
@@ -149,6 +149,12 @@
     }
     if (root.db) return root.db;
     throw new Error('sem conexão com o banco');
+  }
+
+  /** "Todos os locais" / "Todas as filiais", pelo termo e gênero da empresa. */
+  function textoTodosLocais() {
+    const feminino = typeof N.generoDoLocal === 'function' && N.generoDoLocal(N.termosDaPessoa()) === 'f';
+    return `${feminino ? 'Todas as' : 'Todos os'} ${termo('local.nivel1.plural').toLowerCase()}`;
   }
 
   /** Locais da empresa (cache do núcleo), para o feriado de um local só. */
@@ -311,7 +317,7 @@
     if (coluna === 'data') return P && P.formatar ? P.formatar.data(v) : String(v || '');
     if (coluna === 'inicio' || coluna === 'fim') return v ? String(v).slice(0, 5) : '—';
     if (coluna === 'local_id') {
-      if (!v) return 'Todos';
+      if (!v) return textoTodosLocais();
       const l = locais().find((x) => String(x.id) === String(v));
       return l ? String(l.nome || l.codigo || v) : String(v);
     }
@@ -367,7 +373,8 @@
         `<label class="mr-2"><input type="checkbox" data-dia="${i}" ${marcados.includes(i) ? 'checked' : ''}> ${esc(d)}</label>`).join('')}</fieldset>`;
     }
     if (campo.tipo === 'local') {
-      return `<label class="block text-xs font-bold text-slate-600">${rotulo}<select name="${nome}" class="${base}"><option value="">Todos</option>${locais().map((l) =>
+      const rotuloLocal = `${esc(campo.rotulo)} ${esc(termo('local.nivel1'))}`;
+      return `<label class="block text-xs font-bold text-slate-600">${rotuloLocal}<select name="${nome}" class="${base}"><option value="">${esc(textoTodosLocais())}</option>${locais().map((l) =>
         `<option value="${esc(l.id)}" ${String(atual) === String(l.id) ? 'selected' : ''}>${esc(l.nome || l.codigo || l.id)}</option>`).join('')}</select></label>`;
     }
     if (campo.tipo === 'data' || campo.tipo === 'hora') {

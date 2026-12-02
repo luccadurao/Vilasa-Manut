@@ -21,6 +21,7 @@ function bancoFalso(tabelas) {
     const r = Promise.resolve({ data: dados, error: null });
     const encadeado = Object.assign(r, {
       eq: () => encadeado,
+      in: (/** @type {string} */ coluna, /** @type {any[]} */ valores) => resultado(dados.filter((d) => valores.includes(d[coluna]))),
       order: () => encadeado,
       limit: () => Promise.resolve({ data: dados, error: null }),
       range: (/** @type {number} */ de, /** @type {number} */ ate) => Promise.resolve({ data: dados.slice(de, ate + 1), error: null })
@@ -121,6 +122,22 @@ test('notificações: marca as lidas e conta as não lidas', async () => {
   assert.equal(Plataforma.notificacoes.contarNaoLidas(lista), 1);
 });
 
+test('notificações: só as marcações dos avisos listados contam (a tabela de lidas cresce)', async () => {
+  const lidas = Array.from({ length: 1500 }, (_, i) => ({ notificacao_id: `velho-${i}` }));
+  lidas.push({ notificacao_id: 'n2' });
+  const { Plataforma } = abrir([], {
+    notificacoes: [{ id: 'n1', titulo: 'A' }, { id: 'n2', titulo: 'B' }],
+    notificacoes_lidas: lidas
+  });
+  const lista = await Plataforma.notificacoes.listar();
+  assert.deepEqual(lista.map((a) => [a.id, a.lida]), [['n1', false], ['n2', true]]);
+});
+
+test('notificações: enviar sem argumento dá a mensagem certa', async () => {
+  const { Plataforma } = abrir(['nucleo.notificacoes.enviar']);
+  await assert.rejects(Plataforma.notificacoes.enviar(/** @type {any} */ (undefined)), /título/);
+});
+
 test('notificações: enviar exige permissão, um destino e chama a RPC notificar', async () => {
   const sem = abrir([]);
   await assert.rejects(sem.Plataforma.notificacoes.enviar({ modulo: 'nucleo', titulo: 'x', paraCargo: 'pcm' }), /não pode enviar/);
@@ -144,14 +161,22 @@ test('marcar como lida sem rede avisa e não grava', async () => {
 
 test('sininho: mostra o número de não lidas e esconde o painel até abrir', async () => {
   const { Plataforma } = abrir([], {
-    notificacoes: [{ id: 'n1', titulo: '<b>Novo</b>', criado_em: '2026-12-02T10:00:00Z' }],
+    notificacoes: [{ id: 'n1', titulo: '<b>Novo</b>', texto: '<img src=x onerror=1>', criado_em: '2026-12-02T10:00:00Z' }],
     notificacoes_lidas: []
   });
-  const el = { innerHTML: '', addEventListener() {} };
+  /** @type {any} */
+  let aoClicar = null;
+  const el = { innerHTML: '', addEventListener(/** @type {string} */ _tipo, /** @type {any} */ fn) { aoClicar = fn; } };
   await Plataforma.notificacoes.iniciarSininho(el);
   assert.match(el.innerHTML, /fa-bell/);
   assert.match(el.innerHTML, />1</);
   assert.doesNotMatch(el.innerHTML, /data-sino="painel"/);
+  // Abre o painel: título e texto do aviso saem escapados.
+  await aoClicar({ target: { closest: () => ({ getAttribute: () => 'abrir' }) } });
+  assert.match(el.innerHTML, /data-sino="painel"/);
+  assert.match(el.innerHTML, /&lt;b&gt;Novo&lt;\/b&gt;/);
+  assert.doesNotMatch(el.innerHTML, /<b>Novo/);
+  assert.doesNotMatch(el.innerHTML, /<img/);
   Plataforma.notificacoes.pararSininho();
   assert.equal(el.innerHTML, '');
 });
@@ -173,6 +198,8 @@ test('dia útil: fim de semana e feriado da empresa ou do local não contam', as
   assert.equal(await c.diaUtil('2026-12-24', 'L1'), true);
   assert.equal(await c.diaUtil('2026-12-24', 'L2'), false);
   assert.equal(c.ehDiaUtil('data ruim', []), false);
+  assert.equal(c.ehDiaUtil('2026-02-31', []), false);
+  assert.equal(c.ehDiaUtil('2026-13-45', []), false);
 });
 
 test('serviços do núcleo pelo ctx: nucleo.anexos, nucleo.notificacoes e nucleo.calendario', () => {
