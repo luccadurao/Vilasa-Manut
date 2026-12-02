@@ -110,7 +110,11 @@
       'relatorios.exportar': 'Exportar e imprimir os relatórios da tela atual',
       'nucleo.todos_locais': 'Ver e lançar em todos os locais da empresa',
       'nucleo.cadastros.ver': 'Ver os cadastros comuns (pessoas, parceiros, centros de custo, unidades)',
-      'nucleo.cadastros.editar': 'Criar, editar e inativar os cadastros comuns'
+      'nucleo.cadastros.editar': 'Criar, editar e inativar os cadastros comuns',
+      'nucleo.auditoria.ver': 'Ver o histórico de alterações (quem mudou o quê)',
+      'nucleo.anexos.ver': 'Ver e baixar anexos (fotos e documentos)',
+      'nucleo.anexos.enviar': 'Enviar e inativar anexos',
+      'nucleo.notificacoes.enviar': 'Enviar avisos para pessoas e cargos'
     },
     // Contrato v2: o que é da plataforma (empresa, acesso, locais e ativos).
     tabelas: [
@@ -119,14 +123,19 @@
       'migracoes_aplicadas', 'configuracoes_plataforma', 'configuracoes_sistema',
       'perfis_usuarios', 'locais', 'locais_niveis', 'obras', 'obras_base',
       'tipos_ativo', 'equipamentos', 'equipamentos_historico', 'ativos',
-      'pessoas', 'parceiros', 'centros_custo', 'unidades_medida', 'campos_extras'
+      'pessoas', 'parceiros', 'centros_custo', 'unidades_medida', 'campos_extras',
+      'numeracoes', 'auditoria', 'anexos', 'notificacoes', 'notificacoes_lidas',
+      'feriados', 'turnos'
     ],
-    rpcs: ['resolver_login', 'meu_perfil', 'qr_equipamento', 'rls_auto_enable'],
+    rpcs: ['resolver_login', 'meu_perfil', 'qr_equipamento', 'rls_auto_enable', 'notificar', 'dia_util'],
     fornece: {
       'nucleo.locais': 'Locais da empresa e o local ativo',
       'nucleo.ativos': 'Ativos (equipamentos) da empresa',
       'nucleo.pessoas': 'Pessoas da empresa (cadastro comum)',
-      'nucleo.parceiros': 'Clientes, fornecedores e prestadores (cadastro comum)'
+      'nucleo.parceiros': 'Clientes, fornecedores e prestadores (cadastro comum)',
+      'nucleo.anexos': 'Enviar, listar e abrir anexos de qualquer registro',
+      'nucleo.notificacoes': 'Avisos para pessoas e cargos',
+      'nucleo.calendario': 'Feriados, turnos e dia útil'
     },
     eventos: { emite: ['nucleo.contexto_mudou'] },
     offline: {
@@ -135,11 +144,17 @@
         'cad_pessoas', 'cad_parceiros', 'cad_centros_custo', 'cad_unidades_medida', 'cad_campos_extras']
     },
     cargos_padrao: {
-      almoxarife: ['relatorios.exportar'],
-      pcm: ['relatorios.exportar', 'nucleo.cadastros.ver'],
-      gestor: ['relatorios.exportar', 'nucleo.todos_locais', 'nucleo.cadastros.ver'],
-      engenheiro: ['relatorios.exportar', 'nucleo.todos_locais', 'nucleo.cadastros.ver'],
-      admin: ['relatorios.exportar', 'nucleo.todos_locais', 'nucleo.cadastros.ver', 'nucleo.cadastros.editar']
+      mecanico: ['nucleo.anexos.ver', 'nucleo.anexos.enviar'],
+      encarregado: ['nucleo.anexos.ver'],
+      almoxarife: ['relatorios.exportar', 'nucleo.anexos.ver', 'nucleo.anexos.enviar'],
+      pcm: ['relatorios.exportar', 'nucleo.cadastros.ver', 'nucleo.anexos.ver', 'nucleo.anexos.enviar',
+        'nucleo.notificacoes.enviar'],
+      gestor: ['relatorios.exportar', 'nucleo.todos_locais', 'nucleo.cadastros.ver', 'nucleo.anexos.ver',
+        'nucleo.notificacoes.enviar'],
+      engenheiro: ['relatorios.exportar', 'nucleo.todos_locais', 'nucleo.cadastros.ver', 'nucleo.anexos.ver',
+        'nucleo.anexos.enviar', 'nucleo.notificacoes.enviar'],
+      admin: ['relatorios.exportar', 'nucleo.todos_locais', 'nucleo.cadastros.ver', 'nucleo.cadastros.editar',
+        'nucleo.auditoria.ver', 'nucleo.anexos.ver', 'nucleo.anexos.enviar', 'nucleo.notificacoes.enviar']
     },
     acoes_legadas: {
       exportar_relatorios: 'relatorios.exportar'
