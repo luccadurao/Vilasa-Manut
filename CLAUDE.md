@@ -108,9 +108,13 @@ já existe), comentários, mensagens de commit, títulos e textos de PR, telas.
    - função `SECURITY DEFINER` tem `search_path` vazio e chama
      `app.exigir('<modulo>.<acao>')`. Exceções do portal público, de propósito:
      `resolver_login`, `meu_perfil`, `qr_equipamento`, `lancar_horimetro`.
-     Também sem `exigir`: funções de trigger (`app.auditar`, `app.numerar`) e
-     auxiliares internas sem grant ao app (`app.empresa_atual`, `app.perfil_atual`,
-     `app.proximo_numero`, `app.notificar`).
+     Também sem `exigir`: funções de trigger (`app.auditar`, `app.numerar`),
+     auxiliares das políticas, que só respondem sim/não ou o id da sessão
+     (`app.empresa_atual`, `app.perfil_atual`, `app.cargos`, `app.pode`,
+     `app.modulo_ativo`, `app.pode_anexo`), e as internas sem grant ao app
+     (`app.proximo_numero`, `app.notificar`).
+     Anexo de módulo exige `nucleo.anexos.*` e `<modulo>.ver` (`app.pode_anexo`):
+     módulo que consome `nucleo.anexos` declara `<id>.ver`.
 5. **Permissões vêm do manifesto.** Não teste cargo pelo nome no código
    (`if (cargo === 'pcm')`). Use `Plataforma.permissoes.pode('<modulo>.<acao>')` no front e
    `app.pode(...)`/`app.exigir(...)` no banco.

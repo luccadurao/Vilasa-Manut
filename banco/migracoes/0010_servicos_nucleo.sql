@@ -18,7 +18,9 @@
 --      e anexos. Leitura com nucleo.auditoria.ver.
 --   3. Anexos: tabela anexos + bucket privado "anexos" no Storage (10 MB,
 --      imagem e PDF). Caminho <empresa_id>/<modulo>/<tabela>/<registro>/<arquivo>.
---      Só a própria empresa, só módulo ligado, nucleo.anexos.ver/enviar.
+--      Só a própria empresa, só módulo ligado, nucleo.anexos.ver/enviar E a
+--      permissão de ver do módulo dono (<modulo>.ver; nucleo.cadastros.ver
+--      para anexo do próprio núcleo): app.pode_anexo(modulo, acao).
 --      Nada é apagado pelo app: o anexo é inativado.
 --   4. Notificações: notificacoes (para um perfil ou para um cargo) e
 --      notificacoes_lidas. Cada um lê só as suas. Publica pela RPC
@@ -33,7 +35,8 @@
 -- Exceções à regra do exigir (CLAUDE.md, regra 4), de propósito:
 --   - app.auditar e app.numerar são funções de trigger: rodam dentro da
 --     gravação que a RLS da própria tabela já autorizou;
---   - app.perfil_atual é auxiliar das políticas (como app.empresa_atual).
+--   - app.perfil_atual e app.pode_anexo são auxiliares das políticas (como
+--     app.empresa_atual, app.pode e app.modulo_ativo).
 -- =============================================================================
 SET search_path = '';
 
@@ -158,8 +161,9 @@ SECURITY DEFINER
 SET search_path TO ''
 AS $function$
 DECLARE
-  v_antes jsonb := CASE WHEN TG_OP IN ('UPDATE', 'DELETE') THEN to_jsonb(OLD) END;
-  v_depois jsonb := CASE WHEN TG_OP IN ('INSERT', 'UPDATE') THEN to_jsonb(NEW) END;
+  -- Coluna de senha nunca vai para o histórico.
+  v_antes jsonb := CASE WHEN TG_OP IN ('UPDATE', 'DELETE') THEN to_jsonb(OLD) - 'senha' - 'senha_acesso' END;
+  v_depois jsonb := CASE WHEN TG_OP IN ('INSERT', 'UPDATE') THEN to_jsonb(NEW) - 'senha' - 'senha_acesso' END;
   v_linha jsonb := coalesce(v_depois, v_antes);
 BEGIN
   IF TG_OP = 'UPDATE' AND (v_antes - 'atualizado_em') = (v_depois - 'atualizado_em') THEN
@@ -177,12 +181,16 @@ REVOKE ALL ON FUNCTION app.auditar() FROM PUBLIC, anon, authenticated, service_r
 
 -- Liga a auditoria numa tabela (idempotente). Para módulo usar na própria
 -- migração: SELECT app.auditar_tabela('public.minha_tabela');
+-- Recusa tabela de login e a própria auditoria.
 CREATE OR REPLACE FUNCTION app.auditar_tabela(p_tabela regclass)
 RETURNS void
 LANGUAGE plpgsql
 SET search_path TO ''
 AS $function$
 BEGIN
+  IF p_tabela IN ('public.perfis_usuarios'::regclass, 'public.auditoria'::regclass) THEN
+    RAISE EXCEPTION 'app.auditar_tabela: % não pode ser auditada por este trigger', p_tabela;
+  END IF;
   EXECUTE format('DROP TRIGGER IF EXISTS auditoria ON %s', p_tabela);
   EXECUTE format('CREATE TRIGGER auditoria AFTER INSERT OR UPDATE OR DELETE ON %s
                   FOR EACH ROW EXECUTE FUNCTION app.auditar()', p_tabela);
@@ -209,6 +217,7 @@ CREATE TABLE IF NOT EXISTS public.anexos (
   atualizado_em timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS anexos_registro_idx ON public.anexos (empresa_id, modulo_id, tabela, registro_id);
+CREATE INDEX IF NOT EXISTS anexos_modulo_idx ON public.anexos (modulo_id);
 
 -- ---------------------------------------------------------------------------
 -- 4. Notificações.
@@ -227,6 +236,7 @@ CREATE TABLE IF NOT EXISTS public.notificacoes (
 );
 CREATE INDEX IF NOT EXISTS notificacoes_perfil_idx ON public.notificacoes (empresa_id, para_perfil, criado_em DESC);
 CREATE INDEX IF NOT EXISTS notificacoes_cargo_idx ON public.notificacoes (empresa_id, para_cargo, criado_em DESC);
+CREATE INDEX IF NOT EXISTS notificacoes_modulo_idx ON public.notificacoes (modulo_id);
 
 CREATE TABLE IF NOT EXISTS public.notificacoes_lidas (
   notificacao_id uuid NOT NULL,
@@ -235,6 +245,8 @@ CREATE TABLE IF NOT EXISTS public.notificacoes_lidas (
   lida_em timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (notificacao_id, perfil_id)
 );
+CREATE INDEX IF NOT EXISTS notificacoes_lidas_perfil_idx ON public.notificacoes_lidas (perfil_id);
+CREATE INDEX IF NOT EXISTS notificacoes_lidas_empresa_idx ON public.notificacoes_lidas (empresa_id, notificacao_id);
 
 -- ---------------------------------------------------------------------------
 -- 5. Calendário.
@@ -250,6 +262,7 @@ CREATE TABLE IF NOT EXISTS public.feriados (
   atualizado_em timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS feriados_data_idx ON public.feriados (empresa_id, data);
+CREATE INDEX IF NOT EXISTS feriados_local_idx ON public.feriados (local_id) WHERE local_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS public.turnos (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -324,24 +337,39 @@ CREATE POLICY auditoria_ver ON public.auditoria
   AS PERMISSIVE FOR SELECT TO authenticated
   USING (empresa_id = (SELECT app.empresa_atual()) AND (SELECT app.pode('nucleo.auditoria.ver')));
 
+-- Anexo: nucleo.anexos.<acao> E ver o módulo dono (que precisa estar ligado).
+-- Um anexo de RH não aparece para quem não vê RH.
+CREATE OR REPLACE FUNCTION app.pode_anexo(p_modulo text, p_acao text)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path TO ''
+AS $function$
+  SELECT coalesce(p_acao IN ('ver', 'enviar'), false)
+    AND p_modulo IS NOT NULL
+    AND app.modulo_ativo(p_modulo)
+    AND app.pode('nucleo.anexos.' || p_acao)
+    AND app.pode(CASE WHEN p_modulo = 'nucleo' THEN 'nucleo.cadastros.ver' ELSE p_modulo || '.ver' END)
+$function$;
+REVOKE ALL ON FUNCTION app.pode_anexo(text, text) FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION app.pode_anexo(text, text) TO authenticated;
+
 ALTER TABLE public.anexos ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS anexos_ver ON public.anexos;
 CREATE POLICY anexos_ver ON public.anexos
   AS PERMISSIVE FOR SELECT TO authenticated
-  USING (empresa_id = (SELECT app.empresa_atual()) AND app.modulo_ativo(modulo_id)
-         AND (SELECT app.pode('nucleo.anexos.ver')));
+  USING (empresa_id = (SELECT app.empresa_atual()) AND app.pode_anexo(modulo_id, 'ver'));
 DROP POLICY IF EXISTS anexos_inserir ON public.anexos;
 CREATE POLICY anexos_inserir ON public.anexos
   AS PERMISSIVE FOR INSERT TO authenticated
-  WITH CHECK (empresa_id = (SELECT app.empresa_atual()) AND app.modulo_ativo(modulo_id)
-              AND (SELECT app.pode('nucleo.anexos.enviar')) AND criado_por = auth.uid());
+  WITH CHECK (empresa_id = (SELECT app.empresa_atual()) AND app.pode_anexo(modulo_id, 'enviar')
+              AND criado_por = (SELECT auth.uid()));
 DROP POLICY IF EXISTS anexos_alterar ON public.anexos;
 CREATE POLICY anexos_alterar ON public.anexos
   AS PERMISSIVE FOR UPDATE TO authenticated
-  USING (empresa_id = (SELECT app.empresa_atual()) AND app.modulo_ativo(modulo_id)
-         AND (SELECT app.pode('nucleo.anexos.enviar')))
-  WITH CHECK (empresa_id = (SELECT app.empresa_atual()) AND app.modulo_ativo(modulo_id)
-              AND (SELECT app.pode('nucleo.anexos.enviar')));
+  USING (empresa_id = (SELECT app.empresa_atual()) AND app.pode_anexo(modulo_id, 'enviar'))
+  WITH CHECK (empresa_id = (SELECT app.empresa_atual()) AND app.pode_anexo(modulo_id, 'enviar'));
 
 -- O app só pode inativar (ou reativar) um anexo: o resto da linha é fixo.
 CREATE OR REPLACE FUNCTION app.anexo_so_inativa()
@@ -367,7 +395,8 @@ DROP POLICY IF EXISTS notificacoes_ver ON public.notificacoes;
 CREATE POLICY notificacoes_ver ON public.notificacoes
   AS PERMISSIVE FOR SELECT TO authenticated
   USING (empresa_id = (SELECT app.empresa_atual())
-         AND (para_perfil = (SELECT app.perfil_atual()) OR para_cargo = ANY (app.cargos())));
+         AND (para_perfil = (SELECT app.perfil_atual())
+              OR para_cargo = ANY ((SELECT app.cargos())::text[])));
 
 ALTER TABLE public.notificacoes_lidas ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS notificacoes_lidas_ver ON public.notificacoes_lidas;
@@ -449,6 +478,14 @@ AS $function$
 DECLARE
   v_id uuid;
 BEGIN
+  -- Link: só {"tela": "...", "id": "..."} (textos curtos), nunca URL solta.
+  IF p_link IS NOT NULL AND (
+       jsonb_typeof(p_link) <> 'object'
+       OR EXISTS (SELECT 1 FROM jsonb_each(p_link) e
+                  WHERE e.key NOT IN ('tela', 'id') OR jsonb_typeof(e.value) <> 'string'
+                     OR length(e.value #>> '{}') > 100)) THEN
+    RAISE EXCEPTION 'notificar: link aceita só as chaves tela e id, em texto' USING ERRCODE = 'check_violation';
+  END IF;
   IF p_para_perfil IS NOT NULL AND NOT EXISTS (
     SELECT 1 FROM public.perfis_usuarios p WHERE p.id = p_para_perfil AND p.empresa_id = p_empresa
   ) THEN
@@ -507,31 +544,28 @@ GRANT EXECUTE ON FUNCTION public.dia_util(date, uuid) TO authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Storage: bucket privado "anexos" e as políticas dele.
--- 1ª pasta = empresa da sessão; 2ª = módulo ligado; ver/enviar por permissão.
+-- 1ª pasta = empresa da sessão; 2ª = módulo; app.pode_anexo decide.
 -- Sem UPDATE/DELETE: arquivo enviado não é trocado nem apagado pelo app.
 -- ---------------------------------------------------------------------------
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES ('anexos', 'anexos', false, 10485760,
         ARRAY['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/pdf']::text[])
-ON CONFLICT (id) DO UPDATE SET
-  public = false,
-  file_size_limit = EXCLUDED.file_size_limit,
-  allowed_mime_types = EXCLUDED.allowed_mime_types;
+ON CONFLICT (id) DO NOTHING;
+-- Não atualiza um bucket que já existe (o Supabase barra mudar colunas de
+-- controle fora do papel do Storage); a conferência final exige que seja privado.
 
 DROP POLICY IF EXISTS plataforma_anexos_ver ON storage.objects;
 CREATE POLICY plataforma_anexos_ver ON storage.objects
   AS PERMISSIVE FOR SELECT TO authenticated
   USING (bucket_id = 'anexos'
          AND (storage.foldername(name))[1] = (SELECT app.empresa_atual())::text
-         AND app.modulo_ativo((storage.foldername(name))[2])
-         AND (SELECT app.pode('nucleo.anexos.ver')));
+         AND app.pode_anexo((storage.foldername(name))[2], 'ver'));
 DROP POLICY IF EXISTS plataforma_anexos_enviar ON storage.objects;
 CREATE POLICY plataforma_anexos_enviar ON storage.objects
   AS PERMISSIVE FOR INSERT TO authenticated
   WITH CHECK (bucket_id = 'anexos'
               AND (storage.foldername(name))[1] = (SELECT app.empresa_atual())::text
-              AND app.modulo_ativo((storage.foldername(name))[2])
-              AND (SELECT app.pode('nucleo.anexos.enviar')));
+              AND app.pode_anexo((storage.foldername(name))[2], 'enviar'));
 
 -- ---------------------------------------------------------------------------
 -- 6. Catálogo gerado pelos manifestos.

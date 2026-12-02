@@ -14,7 +14,8 @@ BEGIN
      OR to_regprocedure('public.dia_util(date, uuid)') IS NOT NULL
      OR to_regprocedure('app.auditar()') IS NOT NULL
      OR to_regprocedure('app.proximo_numero(uuid, text)') IS NOT NULL
-     OR to_regprocedure('app.perfil_atual()') IS NOT NULL THEN
+     OR to_regprocedure('app.perfil_atual()') IS NOT NULL
+     OR to_regprocedure('app.pode_anexo(text, text)') IS NOT NULL THEN
     RAISE EXCEPTION 'função da 0010 ficou depois da reversão';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'auditoria' AND NOT tgisinternal) THEN

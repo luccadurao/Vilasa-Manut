@@ -268,6 +268,11 @@ function validarContratoV2(manifestos, fontes) {
         erros.push(`${onde}: consome "${servico}" de ${dono}, mas ${dono} não está em depende nem em opcionais.`);
       }
     }
+    // Anexo de um módulo só aparece para quem vê o módulo (app.pode_anexo).
+    if (id !== 'nucleo' && lista(m.consome).includes('nucleo.anexos')
+        && !Object.prototype.hasOwnProperty.call(objeto(m.permissoes), `${id}.ver`)) {
+      erros.push(`${onde}: consome "nucleo.anexos", mas não declara a permissão "${id}.ver" (o banco exige ver o módulo para ver o anexo).`);
+    }
 
     // 5. eventos ouvidos (v2 e o antigo extensoes.ouve)
     const ouve = { ...objeto(objeto(m.extensoes).ouve), ...objeto(objeto(m.eventos).ouve) };

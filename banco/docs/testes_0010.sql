@@ -61,7 +61,7 @@ BEGIN
     RAISE EXCEPTION 'o app não pode gravar direto em auditoria, notificacoes ou numeracoes';
   END IF;
 
-  FOREACH f IN ARRAY ARRAY['app.perfil_atual()', 'app.proximo_numero(uuid, text)', 'app.numerar()', 'app.auditar()',
+  FOREACH f IN ARRAY ARRAY['app.perfil_atual()', 'app.pode_anexo(text, text)', 'app.proximo_numero(uuid, text)', 'app.numerar()', 'app.auditar()',
                            'app.notificar(uuid, text, text, text, uuid, text, jsonb)',
                            'public.notificar(text, text, text, uuid, text, jsonb)'] LOOP
     v_def := pg_get_functiondef(f::regprocedure);
@@ -78,7 +78,14 @@ BEGIN
   IF has_function_privilege('anon', 'public.notificar(text, text, text, uuid, text, jsonb)', 'EXECUTE')
      OR has_function_privilege('anon', 'public.dia_util(date, uuid)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'app.proximo_numero(uuid, text)', 'EXECUTE')
-     OR has_function_privilege('authenticated', 'app.notificar(uuid, text, text, text, uuid, text, jsonb)', 'EXECUTE') THEN
+     OR has_function_privilege('authenticated', 'app.notificar(uuid, text, text, text, uuid, text, jsonb)', 'EXECUTE')
+     OR has_function_privilege('anon', 'app.perfil_atual()', 'EXECUTE')
+     OR has_function_privilege('anon', 'app.pode_anexo(text, text)', 'EXECUTE')
+     OR has_function_privilege('anon', 'app.numerar()', 'EXECUTE')
+     OR has_function_privilege('anon', 'app.auditar()', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'app.numerar()', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'app.auditar()', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'app.auditar_tabela(regclass)', 'EXECUTE') THEN
     RAISE EXCEPTION 'função do núcleo executável por quem não devia';
   END IF;
 
@@ -98,12 +105,27 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'bucket anexos precisa ser privado, com 10 MB e PDF/imagem';
   END IF;
-  SELECT string_agg(coalesce(qual, '') || ' ' || coalesce(with_check, ''), ' ') INTO v_def
-  FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
-    AND policyname IN ('plataforma_anexos_ver', 'plataforma_anexos_enviar');
-  IF v_def IS NULL OR position('empresa_atual' IN v_def) = 0 OR position('modulo_ativo' IN v_def) = 0
-     OR position('nucleo.anexos.ver' IN v_def) = 0 OR position('nucleo.anexos.enviar' IN v_def) = 0 THEN
-    RAISE EXCEPTION 'políticas do Storage precisam de empresa, módulo ligado e nucleo.anexos.ver/enviar';
+  -- Anexo: empresa + app.pode_anexo (módulo ligado, nucleo.anexos.<acao> e
+  -- <modulo>.ver), na tabela e no Storage, para ver e para enviar.
+  FOR r IN SELECT * FROM (VALUES
+    ('public', 'anexos', 'anexos_ver', 'ver'),
+    ('public', 'anexos', 'anexos_inserir', 'enviar'),
+    ('public', 'anexos', 'anexos_alterar', 'enviar'),
+    ('storage', 'objects', 'plataforma_anexos_ver', 'ver'),
+    ('storage', 'objects', 'plataforma_anexos_enviar', 'enviar')
+  ) AS v(esquema, tabela, politica, acao) LOOP
+    SELECT coalesce(qual, '') || ' ' || coalesce(with_check, '') INTO v_def
+    FROM pg_policies WHERE schemaname = r.esquema AND tablename = r.tabela AND policyname = r.politica;
+    IF v_def IS NULL OR position('empresa_atual' IN v_def) = 0
+       OR position(format('pode_anexo(', r.acao) IN v_def) = 0
+       OR position(format('''%s''', r.acao) IN v_def) = 0 THEN
+      RAISE EXCEPTION 'política %.% precisa de empresa e app.pode_anexo(..., %)', r.tabela, r.politica, r.acao;
+    END IF;
+  END LOOP;
+  v_def := pg_get_functiondef('app.pode_anexo(text, text)'::regprocedure);
+  IF position('modulo_ativo' IN v_def) = 0 OR position('nucleo.anexos.' IN v_def) = 0
+     OR position('|| ''.ver''' IN v_def) = 0 OR position('nucleo.cadastros.ver' IN v_def) = 0 THEN
+    RAISE EXCEPTION 'app.pode_anexo precisa de módulo ligado, nucleo.anexos.<acao> e <modulo>.ver';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
              AND policyname LIKE 'plataforma_anexos%' AND cmd IN ('UPDATE', 'DELETE', 'ALL')) THEN
@@ -253,6 +275,9 @@ BEGIN
     END IF;
     IF NOT app.pode('nucleo.auditoria.ver') AND EXISTS (SELECT 1 FROM public.auditoria) THEN
       RAISE EXCEPTION 'perfil % leu auditoria sem nucleo.auditoria.ver', r.auth_user_id;
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.anexos a WHERE NOT app.pode_anexo(a.modulo_id, 'ver')) THEN
+      RAISE EXCEPTION 'perfil % leu anexo de módulo que não vê', r.auth_user_id;
     END IF;
     IF EXISTS (SELECT 1 FROM public.auditoria WHERE empresa_id <> r.empresa_id)
        OR EXISTS (SELECT 1 FROM public.anexos WHERE empresa_id <> r.empresa_id)

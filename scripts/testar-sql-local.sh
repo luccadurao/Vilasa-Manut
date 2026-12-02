@@ -132,7 +132,14 @@ AS $$
     ''
   )::uuid
 $$;
--- Esboço do Storage do Supabase (só o que as migrações usam).
+-- Esboço do Storage do Supabase (só o que as migrações usam). Como no
+-- Supabase, as tabelas são de outro papel e DELETE direto só passa com
+-- storage.allow_delete_query = 'true'.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'supabase_storage_admin') THEN
+    CREATE ROLE supabase_storage_admin NOLOGIN;
+  END IF;
+END $$;
 CREATE SCHEMA IF NOT EXISTS storage;
 GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
 CREATE TABLE IF NOT EXISTS storage.buckets (
@@ -165,6 +172,27 @@ BEGIN
 END
 $$;
 GRANT EXECUTE ON FUNCTION storage.foldername(text) TO anon, authenticated, service_role;
+CREATE OR REPLACE FUNCTION storage.protect_delete()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF coalesce(current_setting('storage.allow_delete_query', true), '') <> 'true' THEN
+    RAISE EXCEPTION 'Direct deletion from storage tables is not allowed. Use the Storage API instead.';
+  END IF;
+  RETURN NULL;
+END
+$$;
+DROP TRIGGER IF EXISTS protect_buckets_delete ON storage.buckets;
+CREATE TRIGGER protect_buckets_delete BEFORE DELETE ON storage.buckets
+  FOR EACH STATEMENT EXECUTE FUNCTION storage.protect_delete();
+DROP TRIGGER IF EXISTS protect_objects_delete ON storage.objects;
+CREATE TRIGGER protect_objects_delete BEFORE DELETE ON storage.objects
+  FOR EACH STATEMENT EXECUTE FUNCTION storage.protect_delete();
+GRANT SELECT, INSERT, UPDATE, DELETE ON storage.buckets, storage.objects TO CURRENT_USER;
+GRANT USAGE ON SCHEMA storage TO supabase_storage_admin;
+ALTER TABLE storage.buckets OWNER TO supabase_storage_admin;
+ALTER TABLE storage.objects OWNER TO supabase_storage_admin;
 SQL
 
 etapa "1. migrações em ordem"
@@ -423,6 +451,16 @@ etapa "3d. serviços do núcleo: numeração, auditoria, avisos, calendário e a
 sql <<'SQL'
 \set ON_ERROR_STOP on
 BEGIN;
+-- Auditoria não entra na tabela de login (senha).
+DO $$
+BEGIN
+  BEGIN
+    PERFORM app.auditar_tabela('public.perfis_usuarios');
+    RAISE EXCEPTION 'auditar_tabela aceitou perfis_usuarios';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM LIKE 'auditar_tabela aceitou%' THEN RAISE; END IF;
+  END;
+END $$;
 -- Numeração: tabela de módulo de mentira, com o trigger genérico.
 CREATE TABLE public.teste_numerados (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -470,6 +508,19 @@ INSERT INTO storage.objects (bucket_id, name)
 VALUES ('anexos', '00000000-0000-4000-8000-0000000000aa/nucleo/pessoas/x/outra.png');
 INSERT INTO public.pessoas (id, empresa_id, nome)
 VALUES ('a3a3a3a3-a3a3-4a3a-8a3a-a3a3a3a3a3a3', '00000000-0000-4000-8000-0000000000aa', 'AUDITADA DE OUTRA EMPRESA');
+INSERT INTO public.locais (id, empresa_id, codigo, nome, caminho, ativo)
+VALUES ('a4a4a4a4-a4a4-4a4a-8a4a-a4a4a4a4a4a4', '00000000-0000-4000-8000-0000000000aa', 'L-OUTRA', 'LOCAL DE OUTRA EMPRESA',
+        'L-OUTRA', true);
+-- Linhas de anexo gravadas pelo dono do banco: outra empresa, diesel e frota.
+INSERT INTO public.anexos (id, empresa_id, modulo_id, tabela, registro_id, caminho, nome, tipo_mime, tamanho, criado_por)
+VALUES ('e5e5e5e5-e5e5-4e5e-8e5e-e5e5e5e5e5e5', '00000000-0000-4000-8000-0000000000aa', 'nucleo', 'pessoas', 'x',
+        '00000000-0000-4000-8000-0000000000aa/nucleo/pessoas/x/outra.png', 'outra.png', 'image/png', 10, NULL),
+       ('e6e6e6e6-e6e6-4e6e-8e6e-e6e6e6e6e6e6', '00000000-0000-0000-0000-000000000001', 'diesel', 'diesel_tanques', 't1',
+        '00000000-0000-0000-0000-000000000001/diesel/diesel_tanques/t1/nota.pdf', 'nota.pdf', 'application/pdf', 10, NULL),
+       ('e7e7e7e7-e7e7-4e7e-8e7e-e7e7e7e7e7e7', '00000000-0000-0000-0000-000000000001', 'frota', 'equipamentos', 'q1',
+        '00000000-0000-0000-0000-000000000001/frota/equipamentos/q1/placa.jpg', 'placa.jpg', 'image/jpeg', 10, NULL);
+INSERT INTO storage.objects (bucket_id, name)
+VALUES ('anexos', '00000000-0000-0000-0000-000000000001/frota/equipamentos/q1/placa.jpg');
 
 -- Admin da empresa 1.
 SELECT set_config('request.jwt.claim.sub', '33333333-3333-4333-8333-333333333333', true);
@@ -522,6 +573,12 @@ BEGIN
     RAISE EXCEPTION 'aviso sem destino foi aceito';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
+  PERFORM public.notificar('nucleo', 'Com link', NULL, NULL, 'admin', '{"tela": "cadastros", "id": "x"}'::jsonb);
+  BEGIN
+    PERFORM public.notificar('nucleo', 'x', NULL, NULL, 'admin', '{"url": "https://exemplo.invalid"}'::jsonb);
+    RAISE EXCEPTION 'aviso com link fora do formato foi aceito';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
   BEGIN
     INSERT INTO public.notificacoes (modulo_id, para_cargo, titulo) VALUES ('nucleo', 'admin', 'direto');
     RAISE EXCEPTION 'app gravou aviso direto, sem notificar';
@@ -545,6 +602,11 @@ BEGIN
     RAISE EXCEPTION 'admin gravou feriado em outra empresa';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
+  BEGIN
+    INSERT INTO public.feriados (data, nome, local_id) VALUES ('2026-12-31', 'X', 'a4a4a4a4-a4a4-4a4a-8a4a-a4a4a4a4a4a4');
+    RAISE EXCEPTION 'admin gravou feriado em local de outra empresa';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
   IF NOT EXISTS (SELECT 1 FROM public.auditoria WHERE tabela = 'feriados') THEN
     RAISE EXCEPTION 'feriado não foi auditado';
   END IF;
@@ -552,8 +614,15 @@ BEGIN
   -- Anexos: arquivo e linha na própria empresa; outra empresa barrada.
   INSERT INTO storage.objects (bucket_id, name)
   VALUES ('anexos', v_e1 || '/nucleo/pessoas/' || v_pessoa || '/foto.png');
-  IF (SELECT count(*) FROM storage.objects) <> 1 THEN
-    RAISE EXCEPTION 'admin não viu só o próprio arquivo';
+  IF (SELECT count(*) FROM storage.objects) <> 2
+     OR EXISTS (SELECT 1 FROM storage.objects WHERE name NOT LIKE v_e1 || '/%') THEN
+    RAISE EXCEPTION 'admin não viu só os arquivos da própria empresa';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.anexos WHERE empresa_id <> v_e1) THEN
+    RAISE EXCEPTION 'admin viu linha de anexo de outra empresa';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.anexos WHERE modulo_id = 'diesel') THEN
+    RAISE EXCEPTION 'admin não viu o anexo do diesel ligado';
   END IF;
   BEGIN
     INSERT INTO storage.objects (bucket_id, name)
@@ -605,6 +674,9 @@ DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM storage.objects WHERE name LIKE '%/diesel/%') THEN
     RAISE EXCEPTION 'arquivo de módulo desligado ficou visível';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.anexos WHERE modulo_id = 'diesel') THEN
+    RAISE EXCEPTION 'linha de anexo de módulo desligado ficou visível';
   END IF;
   BEGIN
     INSERT INTO storage.objects (bucket_id, name)
@@ -665,6 +737,24 @@ BEGIN
   END IF;
   INSERT INTO storage.objects (bucket_id, name)
   VALUES ('anexos', '00000000-0000-0000-0000-000000000001/os/ordens_servico/123/foto.jpg');
+  -- Sem frota.ver: o anexo da frota não aparece e não entra.
+  IF EXISTS (SELECT 1 FROM storage.objects WHERE name LIKE '%/frota/%')
+     OR EXISTS (SELECT 1 FROM public.anexos WHERE modulo_id = 'frota') THEN
+    RAISE EXCEPTION 'mecânico sem frota.ver viu anexo da frota';
+  END IF;
+  BEGIN
+    INSERT INTO storage.objects (bucket_id, name)
+    VALUES ('anexos', '00000000-0000-0000-0000-000000000001/frota/equipamentos/q1/outra.jpg');
+    RAISE EXCEPTION 'mecânico sem frota.ver enviou arquivo da frota';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO public.anexos (modulo_id, tabela, registro_id, caminho, nome, tipo_mime, tamanho)
+    VALUES ('frota', 'equipamentos', 'q1', '00000000-0000-0000-0000-000000000001/frota/equipamentos/q1/outra.jpg',
+            'outra.jpg', 'image/jpeg', 10);
+    RAISE EXCEPTION 'mecânico sem frota.ver registrou anexo da frota';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
   BEGIN
     INSERT INTO public.feriados (data, nome) VALUES ('2026-11-02', 'Finados');
     RAISE EXCEPTION 'mecânico sem nucleo.cadastros.editar gravou feriado';
@@ -673,6 +763,33 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.numeracoes) THEN
     RAISE EXCEPTION 'mecânico sem nucleo.cadastros.ver leu a numeração';
   END IF;
+END $$;
+RESET ROLE;
+
+-- Cargo sem nucleo.anexos.*: tira os pares do almoxarife (desfeito no fim).
+DELETE FROM public.cargo_permissoes
+WHERE empresa_id = '00000000-0000-0000-0000-000000000001' AND cargo_codigo = 'almoxarife'
+  AND permissao_id LIKE 'nucleo.anexos.%';
+SELECT set_config('request.jwt.claim.sub', '22222222-2222-4222-8222-222222222222', true);
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM storage.objects) OR EXISTS (SELECT 1 FROM public.anexos) THEN
+    RAISE EXCEPTION 'cargo sem nucleo.anexos.ver leu anexo';
+  END IF;
+  BEGIN
+    INSERT INTO storage.objects (bucket_id, name)
+    VALUES ('anexos', '00000000-0000-0000-0000-000000000001/estoque/pecas_estoque/p1/nf.pdf');
+    RAISE EXCEPTION 'cargo sem nucleo.anexos.enviar enviou arquivo';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO public.anexos (modulo_id, tabela, registro_id, caminho, nome, tipo_mime, tamanho)
+    VALUES ('estoque', 'pecas_estoque', 'p1', '00000000-0000-0000-0000-000000000001/estoque/pecas_estoque/p1/nf.pdf',
+            'nf.pdf', 'application/pdf', 10);
+    RAISE EXCEPTION 'cargo sem nucleo.anexos.enviar registrou anexo';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
 END $$;
 RESET ROLE;
 
@@ -692,6 +809,16 @@ BEGIN
   IF EXISTS (SELECT 1 FROM storage.objects) THEN
     RAISE EXCEPTION 'anon viu arquivo de anexo';
   END IF;
+  BEGIN
+    PERFORM app.perfil_atual();
+    RAISE EXCEPTION 'anon chamou app.perfil_atual';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM app.pode_anexo('nucleo', 'ver');
+    RAISE EXCEPTION 'anon chamou app.pode_anexo';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
 END $$;
 RESET ROLE;
 ROLLBACK;

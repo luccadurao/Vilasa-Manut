@@ -80,7 +80,7 @@ test('anexo: tamanho e tipo são conferidos antes de gastar rede', () => {
 });
 
 test('anexo: envia com caminho empresa/módulo/tabela/registro e registra a linha', async () => {
-  const { Plataforma, db } = abrir(['nucleo.anexos.enviar']);
+  const { Plataforma, db } = abrir(['nucleo.anexos.enviar', 'nucleo.cadastros.ver']);
   const linha = await Plataforma.anexos.enviar({ modulo: 'nucleo', tabela: 'pessoas', registroId: 'p1', arquivo: FOTO });
   const envio = db.chamadas.find((c) => c.op === 'upload');
   assert.equal(envio.bucket, 'anexos');
@@ -95,16 +95,21 @@ test('anexo: sem permissão, sem rede, módulo desligado ou registro inválido n
   const semPermissao = abrir([]);
   await assert.rejects(semPermissao.Plataforma.anexos.enviar({ modulo: 'nucleo', tabela: 'pessoas', registroId: 'p1', arquivo: FOTO }), /não pode enviar/);
 
-  const semRede = abrir(['nucleo.anexos.enviar']);
+  const semRede = abrir(['nucleo.anexos.enviar', 'nucleo.cadastros.ver']);
   semRede.sandbox.navigator = { onLine: false };
   await assert.rejects(semRede.Plataforma.anexos.enviar({ modulo: 'nucleo', tabela: 'pessoas', registroId: 'p1', arquivo: FOTO }), /internet/);
 
-  const desligado = abrir(['nucleo.anexos.enviar']);
+  const desligado = abrir(['nucleo.anexos.enviar', 'vendas.ver']);
   await assert.rejects(desligado.Plataforma.anexos.enviar({ modulo: 'vendas', tabela: 'pedidos', registroId: '1', arquivo: FOTO }), /não está ligado/);
 
-  const invalido = abrir(['nucleo.anexos.enviar']);
+  const invalido = abrir(['nucleo.anexos.enviar', 'nucleo.cadastros.ver']);
   await assert.rejects(invalido.Plataforma.anexos.enviar({ modulo: 'nucleo', tabela: 'pessoas', registroId: '../x', arquivo: FOTO }), /registro/);
-  for (const caso of [semPermissao, semRede, desligado, invalido]) {
+
+  // Sem ver o módulo dono (mesma regra de app.pode_anexo no banco).
+  const semVerModulo = abrir(['nucleo.anexos.enviar', 'nucleo.anexos.ver']);
+  await assert.rejects(semVerModulo.Plataforma.anexos.enviar({ modulo: 'nucleo', tabela: 'pessoas', registroId: 'p1', arquivo: FOTO }), /não pode enviar/);
+  assert.deepEqual((await semVerModulo.Plataforma.anexos.listar('frota', 'equipamentos', 'q1')).length, 0);
+  for (const caso of [semPermissao, semRede, desligado, invalido, semVerModulo]) {
     assert.equal(caso.db.chamadas.length, 0);
   }
 });

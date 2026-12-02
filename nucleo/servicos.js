@@ -75,6 +75,17 @@
   // --------------------------------------------------------------------------
 
   /**
+   * A mesma regra do banco (app.pode_anexo): nucleo.anexos.<acao> e ver o
+   * módulo dono (<modulo>.ver; nucleo.cadastros.ver para anexo do núcleo).
+   * @param {string} modulo
+   * @param {'ver' | 'enviar'} acao
+   */
+  function podeAnexo(modulo, acao) {
+    const verModulo = modulo === 'nucleo' ? 'nucleo.cadastros.ver' : `${modulo}.ver`;
+    return pode(`nucleo.anexos.${acao}`) && pode(verModulo);
+  }
+
+  /**
    * Confere o arquivo antes de gastar rede: tamanho e tipo.
    * @param {{ size?: number, type?: string, name?: string } | null | undefined} arquivo
    * @returns {string | null} o problema, ou null se está ok
@@ -105,10 +116,10 @@
   async function enviarAnexo(p) {
     const { modulo, tabela, arquivo } = p || /** @type {any} */ ({});
     const registroId = String(p && p.registroId != null ? p.registroId : '');
-    if (!pode('nucleo.anexos.enviar')) throw new Error('Seu perfil não pode enviar anexos.');
     if (!NOME_TECNICO.test(String(modulo || '')) || !NOME_TECNICO.test(String(tabela || ''))) {
       throw new Error('Anexo sem módulo ou tabela válidos.');
     }
+    if (!podeAnexo(modulo, 'enviar')) throw new Error('Seu perfil não pode enviar anexos aqui.');
     if (!ID_REGISTRO.test(registroId)) throw new Error('Anexo sem registro válido.');
     if (!moduloLigado(modulo)) throw new Error('Esse módulo não está ligado para a empresa.');
     const problema = problemaDoArquivo(arquivo);
@@ -138,7 +149,7 @@
    * @param {string | number} registroId
    */
   async function listarAnexos(modulo, tabela, registroId) {
-    if (!pode('nucleo.anexos.ver')) return [];
+    if (!podeAnexo(modulo, 'ver')) return [];
     const r = await cliente().from('anexos').select('*')
       .eq('modulo_id', modulo).eq('tabela', tabela).eq('registro_id', String(registroId))
       .eq('ativo', true).order('criado_em', { ascending: false });

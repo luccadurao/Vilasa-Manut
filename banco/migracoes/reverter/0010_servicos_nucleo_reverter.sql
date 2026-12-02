@@ -34,7 +34,11 @@ END $$;
 
 DROP POLICY IF EXISTS plataforma_anexos_ver ON storage.objects;
 DROP POLICY IF EXISTS plataforma_anexos_enviar ON storage.objects;
+-- O Supabase só deixa apagar direto em storage.* com esta variável (o
+-- bucket está vazio: o bloco acima já conferiu).
+SET LOCAL storage.allow_delete_query = 'true';
 DELETE FROM storage.buckets WHERE id = 'anexos';
+RESET storage.allow_delete_query;
 
 DO $$
 DECLARE
@@ -60,6 +64,7 @@ DROP TABLE IF EXISTS public.auditoria;
 DROP TABLE IF EXISTS public.numeracoes;
 
 DROP FUNCTION IF EXISTS app.anexo_so_inativa();
+DROP FUNCTION IF EXISTS app.pode_anexo(text, text);
 DROP FUNCTION IF EXISTS app.auditar_tabela(regclass);
 DROP FUNCTION IF EXISTS app.auditar();
 DROP FUNCTION IF EXISTS app.numerar();
