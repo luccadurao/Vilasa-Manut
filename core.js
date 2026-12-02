@@ -154,7 +154,7 @@ async function realizarLogin(event) {
         ? 'Sem conexão com o servidor. Tente de novo com sinal.'
         : 'Erro ao validar usuário: ' + rEmail.error.message);
     }
-    if (!rEmail.data) return alert('Usuário ou senha incorretos! (Se houver dois colegas com o mesmo primeiro nome, entre pela matrícula.)');
+    if (!rEmail.data) return alert('Usuário ou senha incorretos! (Se houver dois colegas com o mesmo nome, entre pela matrícula. Se ainda assim não entrar, procure o administrador.)');
 
     // Senhas migradas do sistema antigo foram guardadas em minúsculas; senhas novas respeitam o que foi digitado.
     let r = await clienteDB.auth.signInWithPassword({ email: rEmail.data, password: senhaDigitada });

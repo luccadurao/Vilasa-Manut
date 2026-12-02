@@ -39,12 +39,12 @@ BEGIN
   IF v_codigo <> '' THEN
     SELECT e.id INTO v_empresa
     FROM public.empresas e
-    WHERE upper(e.codigo) = v_codigo AND e.ativa;
+    WHERE upper(e.codigo) = v_codigo AND coalesce(e.ativa, true);
     IF NOT FOUND THEN RETURN NULL; END IF;
   END IF;
   SELECT count(*), min(u.email_login) INTO n, r
   FROM public.perfis_usuarios u
-  JOIN public.empresas e ON e.id = u.empresa_id AND e.ativa
+  JOIN public.empresas e ON e.id = u.empresa_id AND coalesce(e.ativa, true)
   WHERE (v_empresa IS NULL OR u.empresa_id = v_empresa)
     AND coalesce(u.ativo, true)
     AND u.auth_user_id IS NOT NULL

@@ -365,6 +365,19 @@ BEGIN
     RAISE EXCEPTION 'com o código, a matrícula repetida não resolveu na empresa certa';
   END IF;
 END $$;
+-- Empresa inativa não conta: a repetição some e o código dela não resolve.
+UPDATE public.empresas SET ativa = false WHERE id = '00000000-0000-4000-8000-0000000000aa';
+SET LOCAL ROLE anon;
+DO $$
+BEGIN
+  IF public.resolver_login('mec-fict', NULL) IS DISTINCT FROM 'mec-fict@vilasa.invalid' THEN
+    RAISE EXCEPTION 'pessoa repetida só em empresa inativa bloqueou o login (anon)';
+  END IF;
+  IF public.resolver_login('mec-fict', 'OUTRA-VERSAO') IS NOT NULL THEN
+    RAISE EXCEPTION 'código de empresa inativa resolveu login';
+  END IF;
+END $$;
+RESET ROLE;
 ROLLBACK;
 SQL
 fi

@@ -173,11 +173,10 @@ BEGIN
           AND lower(btrim(q.matricula)) = lower(btrim(p.matricula))
       ) = 1
   LOOP
-    v_email := public.resolver_login(r.matricula);
-    IF v_email IS DISTINCT FROM r.email_login
-       OR public.resolver_login(r.matricula, NULL) IS DISTINCT FROM r.email_login
-       OR public.resolver_login(r.matricula, 'VILASA') IS DISTINCT FROM r.email_login THEN
-      RAISE EXCEPTION 'resolver_login sem empresa não caiu na empresa 1 para a matrícula %', r.matricula;
+    -- Com o código da empresa (atalho do endereço). Sem código, desde a 0009,
+    -- a pessoa é procurada em todas as empresas (conferido no testes_0009).
+    IF public.resolver_login(r.matricula, 'VILASA') IS DISTINCT FROM r.email_login THEN
+      RAISE EXCEPTION 'resolver_login com VILASA não achou a matrícula %', r.matricula;
     END IF;
   END LOOP;
 
@@ -192,7 +191,7 @@ BEGIN
     WHERE upper(e.codigo) = 'OUTRA' AND p.matricula = '100' AND p.email_login IS NOT NULL;
     IF v_email IS NOT NULL AND v_email_outra IS NOT NULL THEN
       IF v_email = v_email_outra
-         OR public.resolver_login('100') IS DISTINCT FROM v_email
+         OR public.resolver_login('100', 'VILASA') IS DISTINCT FROM v_email
          OR public.resolver_login('100', 'OUTRA') IS DISTINCT FROM v_email_outra THEN
         RAISE EXCEPTION 'A mesma matrícula em duas empresas não separou o e-mail';
       END IF;

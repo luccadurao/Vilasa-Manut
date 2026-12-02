@@ -42,7 +42,7 @@ BEGIN
   IF n = 1 THEN RETURN r; END IF;
   RETURN NULL;
 END
-$function$;;
+$function$;
 
 REVOKE ALL ON FUNCTION public.resolver_login(text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.resolver_login(text, text) TO anon, authenticated;
