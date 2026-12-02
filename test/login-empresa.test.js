@@ -24,20 +24,15 @@ function memoria(inicial) {
   };
 }
 
-test('o primeiro acesso mostra a empresa e o vazio vale o padrão do ambiente', () => {
+test('o login não pede empresa: vale o padrão do endereço, ou nenhum', () => {
   const { Plataforma, sandbox } = carregarPlataforma(raiz, { manifestos: false });
-  const store = memoria();
-  const estado = Plataforma.sessao.estadoLoginEmpresa(store, false);
-  assert.equal(estado.lembrada, null);
-  assert.equal(estado.mostrarCampo, true);
-  assert.equal(estado.mostrarLembrada, false);
-  // Sem ambiente: vazio deixa o servidor escolher a empresa 1 do banco.
+  assert.equal(typeof Plataforma.sessao.estadoLoginEmpresa, 'undefined');
+  // Sem ambiente: nada vai, e o banco acha a pessoa entre as empresas dele.
   assert.equal(Plataforma.sessao.codigoEmpresa(''), '');
-  // Produção da Vilasa (config.js): vazio vira VILASA.
+  // Produção da Vilasa (config.js): o atalho é VILASA.
   sandbox.AMBIENTE_ATUAL = { empresa_padrao: 'vilasa' };
   assert.equal(Plataforma.sessao.codigoEmpresa(''), 'VILASA');
   assert.equal(Plataforma.sessao.CODIGO_EMPRESA_PADRAO, 'VILASA');
-  assert.equal(Plataforma.sessao.codigoEmpresa('  outra '), 'OUTRA');
 });
 
 test('a marca é a empresa logada, depois a do ambiente, depois o produto', () => {
@@ -52,19 +47,12 @@ test('a marca é a empresa logada, depois a do ambiente, depois o produto', () =
   assert.equal(Plataforma.marca.prefixoArquivo(null), 'VILASA');
 });
 
-test('depois do primeiro acesso a empresa fica lembrada e a troca reabre o campo', () => {
+test('a empresa lembrada é a do perfil, em maiúsculas', () => {
   const { Plataforma } = carregarPlataforma(raiz, { manifestos: false });
   const store = memoria();
   Plataforma.sessao.lembrarEmpresa(store, 'vilasa');
-  const quieto = Plataforma.sessao.estadoLoginEmpresa(store, false);
-  assert.equal(quieto.mostrarCampo, false);
-  assert.equal(quieto.mostrarLembrada, true);
-  assert.equal(quieto.codigo, 'VILASA');
   assert.equal(store.getItem(Plataforma.sessao.CHAVE_EMPRESA), 'VILASA');
-  const trocando = Plataforma.sessao.estadoLoginEmpresa(store, true);
-  assert.equal(trocando.mostrarCampo, true);
-  assert.equal(trocando.mostrarLembrada, false);
-  assert.equal(trocando.codigo, 'VILASA');
+  assert.equal(Plataforma.sessao.lerEmpresaLembrada(store), 'VILASA');
 });
 
 test('a sessão guarda empresa_id a partir do perfil', () => {
@@ -89,14 +77,15 @@ test('a sessão guarda empresa_id a partir do perfil', () => {
   assert.equal(usuario.empresa.codigo, 'VILASA');
 });
 
-test('a tela de login manda a empresa no resolver_login e lembra o código', () => {
+test('a tela de login só tem usuário e senha, e a empresa vem do perfil', () => {
   const html = fs.readFileSync(path.join(raiz, 'index.html'), 'utf8');
   const core = fs.readFileSync(path.join(raiz, 'core.js'), 'utf8');
-  assert.match(html, /id="loginEmpresa"/);
-  assert.match(html, /abrirTrocaEmpresa\(\)/);
-  assert.match(core, /p_empresa: codigoEmpresa/);
-  assert.match(core, /lembrarEmpresa/);
-  assert.match(core, /prepararCampoEmpresa\(false\)/);
+  assert.equal(/loginEmpresa|Código da empresa|abrirTrocaEmpresa/.test(html), false);
+  assert.match(html, /id="loginMatricula"/);
+  assert.match(html, /id="loginSenha"/);
+  assert.equal(/prepararCampoEmpresa|abrirTrocaEmpresa|trocaEmpresaAberta/.test(core), false);
+  assert.match(core, /p_empresa: codigoEmpresa \|\| null/);
+  assert.match(core, /perfil\.empresa && perfil\.empresa\.codigo/);
 });
 
 test('a fila nova guarda empresa_id e o INSERT leva a empresa no payload', () => {

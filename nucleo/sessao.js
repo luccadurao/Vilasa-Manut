@@ -189,8 +189,9 @@
 
   const CHAVE_EMPRESA = chaveLocal('empresa_codigo');
   /**
-   * Código de empresa quando o login vem sem código: o do ambiente
-   * (config.js). '' deixa o servidor usar a empresa 1 do banco.
+   * Atalho de empresa do endereço (config.js, empresa_padrao). O login pede
+   * só usuário e senha; '' deixa o banco achar a pessoa entre as empresas
+   * dele (resolver_login, 0009).
    * @returns {string}
    */
   function codigoEmpresaPadrao() {
@@ -199,7 +200,7 @@
   }
 
   /**
-   * Código digitado no login. Vazio vira o código padrão do ambiente.
+   * Código de empresa normalizado. Vazio vira o atalho do endereço.
    * @param {unknown} texto
    * @returns {string}
    */
@@ -225,23 +226,6 @@
     storage.setItem(CHAVE_EMPRESA, codigoEmpresa(codigo));
   }
 
-  /**
-   * No primeiro acesso o campo aparece. Depois fica a empresa lembrada,
-   * com o campo só se a pessoa pedir para trocar.
-   * @param {import('./tipos.js').ArmazemSessao} storage
-   * @param {boolean} [trocando]
-   */
-  function estadoLoginEmpresa(storage, trocando) {
-    const lembrada = lerEmpresaLembrada(storage);
-    const mostrarCampo = !lembrada || trocando === true;
-    return {
-      lembrada,
-      mostrarCampo,
-      mostrarLembrada: !!lembrada && trocando !== true,
-      codigo: lembrada || ''
-    };
-  }
-
   Object.assign(N, {
     CHAVE_EMPRESA,
     CHAVE_SESSAO,
@@ -253,7 +237,6 @@
     copiarFlags,
     copiarPerfil,
     embrulharSessao,
-    estadoLoginEmpresa,
     gravarSessao,
     lembrarEmpresa,
     lerChaveSessao,

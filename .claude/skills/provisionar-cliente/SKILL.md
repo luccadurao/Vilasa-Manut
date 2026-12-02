@@ -12,8 +12,8 @@ para antes de cada passo que gasta dinheiro ou grava dados, pedindo aprovação.
 
 ## 1. Levante as informações (pergunte o que faltar, numa mensagem só)
 
-- Razão social e **código** da empresa (maiúsculas, sem espaço; é o que o
-  usuário digita no login).
+- Razão social e **código** da empresa (maiúsculas, sem espaço; vai em
+  `empresa_padrao` do endereço no `config.js`; o usuário não digita).
 - Módulos contratados. `nucleo` e os obrigatórios entram sempre; confira as
   dependências nos manifestos (`depende`).
 - Termos do cliente (ex.: "Fazenda" em vez de "Obra").
@@ -40,10 +40,12 @@ admin, endereço do site. Criar projeto Supabase tem custo mensal: diga isso.
 4. (A) Criar o usuário do admin no Auth do projeto e o perfil em
    `perfis_usuarios` com o cargo `admin`. Mande a senha inicial só para o Lucca,
    nunca para o repositório nem para o PR.
+   O usuário entra só com usuário (matrícula ou nome) e senha: não há código de
+   empresa na tela. A matrícula precisa ser única no banco do cliente.
 5. Site: acrescentar o cliente em `AMBIENTES.producao` no `config.js` (endereço
    exato, URL e chave `anon` do projeto novo; nunca a `service_role`). Rode
    `node --test test/config-endereco.test.js`.
-6. Conferir: login com o código da empresa, abas visíveis conforme os módulos,
+6. Conferir: login só com usuário e senha, abas visíveis conforme os módulos,
    QR de um ativo de teste, um lançamento offline.
 
 ## 4. Registre
