@@ -465,8 +465,10 @@ END $$;
 CREATE TABLE public.teste_numerados (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   empresa_id uuid NOT NULL,
-  numero bigint
+  numero bigint,
+  senha text
 );
+SELECT app.auditar_tabela('public.teste_numerados');
 CREATE TRIGGER teste_numerar BEFORE INSERT ON public.teste_numerados
   FOR EACH ROW EXECUTE FUNCTION app.numerar('teste.pedido', 'numero');
 DO $$
@@ -489,6 +491,13 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.teste_numerados WHERE empresa_id = v_e1 AND numero = 4)
      OR NOT EXISTS (SELECT 1 FROM public.teste_numerados WHERE numero = 99) THEN
     RAISE EXCEPTION 'número desfeito deixou buraco, ou número informado foi trocado';
+  END IF;
+  INSERT INTO public.teste_numerados (empresa_id, senha) VALUES (v_e1, 'segredo');
+  UPDATE public.teste_numerados SET senha = 'outro' WHERE senha = 'segredo';
+  IF NOT EXISTS (SELECT 1 FROM public.auditoria WHERE tabela = 'teste_numerados')
+     OR EXISTS (SELECT 1 FROM public.auditoria WHERE tabela = 'teste_numerados'
+                AND (antes ? 'senha' OR depois ? 'senha')) THEN
+    RAISE EXCEPTION 'auditoria gravou a coluna senha (ou não gravou nada)';
   END IF;
   BEGIN
     PERFORM app.proximo_numero(v_e1, 'SEM_PREFIXO');
@@ -773,6 +782,8 @@ WHERE empresa_id = '00000000-0000-0000-0000-000000000001' AND cargo_codigo = 'al
 SELECT set_config('request.jwt.claim.sub', '22222222-2222-4222-8222-222222222222', true);
 SET LOCAL ROLE authenticated;
 DO $$
+DECLARE
+  v_n integer;
 BEGIN
   IF EXISTS (SELECT 1 FROM storage.objects) OR EXISTS (SELECT 1 FROM public.anexos) THEN
     RAISE EXCEPTION 'cargo sem nucleo.anexos.ver leu anexo';
@@ -790,6 +801,11 @@ BEGIN
     RAISE EXCEPTION 'cargo sem nucleo.anexos.enviar registrou anexo';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
+  UPDATE public.anexos SET ativo = false WHERE id = 'e7e7e7e7-e7e7-4e7e-8e7e-e7e7e7e7e7e7';
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  IF v_n <> 0 THEN
+    RAISE EXCEPTION 'cargo sem nucleo.anexos.enviar inativou anexo';
+  END IF;
 END $$;
 RESET ROLE;
 
@@ -809,6 +825,12 @@ BEGIN
   IF EXISTS (SELECT 1 FROM storage.objects) THEN
     RAISE EXCEPTION 'anon viu arquivo de anexo';
   END IF;
+  BEGIN
+    INSERT INTO storage.objects (bucket_id, name)
+    VALUES ('anexos', '00000000-0000-0000-0000-000000000001/nucleo/pessoas/x/anon.png');
+    RAISE EXCEPTION 'anon enviou arquivo de anexo';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
   BEGIN
     PERFORM app.perfil_atual();
     RAISE EXCEPTION 'anon chamou app.perfil_atual';

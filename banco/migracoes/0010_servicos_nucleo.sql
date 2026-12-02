@@ -767,7 +767,15 @@ BEGIN
      OR has_table_privilege('authenticated', 'public.numeracoes', 'INSERT, UPDATE') THEN
     RAISE EXCEPTION 'o app não pode gravar direto em auditoria, notificacoes ou numeracoes';
   END IF;
-  IF (SELECT public FROM storage.buckets WHERE id = 'anexos') IS DISTINCT FROM false THEN
-    RAISE EXCEPTION 'o bucket anexos precisa existir e ser privado';
+  -- O bucket pode já existir (ON CONFLICT DO NOTHING): confere que segura o
+  -- mesmo que a tabela anexos (privado, até 10 MB, só imagem e PDF).
+  IF NOT EXISTS (
+    SELECT 1 FROM storage.buckets
+    WHERE id = 'anexos' AND public = false
+      AND file_size_limit IS NOT NULL AND file_size_limit <= 10485760
+      AND allowed_mime_types IS NOT NULL
+      AND allowed_mime_types <@ ARRAY['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/pdf']::text[]
+  ) THEN
+    RAISE EXCEPTION 'o bucket anexos precisa ser privado, até 10 MB e só imagem/PDF: ajuste o bucket pelo painel do Supabase';
   END IF;
 END $$;

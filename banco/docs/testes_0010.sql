@@ -85,7 +85,9 @@ BEGIN
      OR has_function_privilege('anon', 'app.auditar()', 'EXECUTE')
      OR has_function_privilege('authenticated', 'app.numerar()', 'EXECUTE')
      OR has_function_privilege('authenticated', 'app.auditar()', 'EXECUTE')
-     OR has_function_privilege('authenticated', 'app.auditar_tabela(regclass)', 'EXECUTE') THEN
+     OR has_function_privilege('authenticated', 'app.auditar_tabela(regclass)', 'EXECUTE')
+     OR has_function_privilege('anon', 'app.auditar_tabela(regclass)', 'EXECUTE')
+     OR has_function_privilege('anon', 'app.anexo_so_inativa()', 'EXECUTE') THEN
     RAISE EXCEPTION 'função do núcleo executável por quem não devia';
   END IF;
 
