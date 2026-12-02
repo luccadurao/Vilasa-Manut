@@ -40,6 +40,8 @@ admin, endereço do site. Criar projeto Supabase tem custo mensal: diga isso.
 4. (A) Criar o usuário do admin no Auth do projeto e o perfil em
    `perfis_usuarios` com o cargo `admin`. Mande a senha inicial só para o Lucca,
    nunca para o repositório nem para o PR.
+   O usuário entra só com usuário (matrícula ou nome) e senha: não há código de
+   empresa na tela. A matrícula precisa ser única no banco do cliente.
 5. Site: acrescentar o cliente em `AMBIENTES.producao` no `config.js` (endereço
    exato, URL e chave `anon` do projeto novo; nunca a `service_role`). Rode
    `node --test test/config-endereco.test.js`.

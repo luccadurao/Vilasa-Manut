@@ -225,23 +225,6 @@
     storage.setItem(CHAVE_EMPRESA, codigoEmpresa(codigo));
   }
 
-  /**
-   * No primeiro acesso o campo aparece. Depois fica a empresa lembrada,
-   * com o campo só se a pessoa pedir para trocar.
-   * @param {import('./tipos.js').ArmazemSessao} storage
-   * @param {boolean} [trocando]
-   */
-  function estadoLoginEmpresa(storage, trocando) {
-    const lembrada = lerEmpresaLembrada(storage);
-    const mostrarCampo = !lembrada || trocando === true;
-    return {
-      lembrada,
-      mostrarCampo,
-      mostrarLembrada: !!lembrada && trocando !== true,
-      codigo: lembrada || ''
-    };
-  }
-
   Object.assign(N, {
     CHAVE_EMPRESA,
     CHAVE_SESSAO,
@@ -253,7 +236,6 @@
     copiarFlags,
     copiarPerfil,
     embrulharSessao,
-    estadoLoginEmpresa,
     gravarSessao,
     lembrarEmpresa,
     lerChaveSessao,

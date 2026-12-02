@@ -15,8 +15,9 @@
 //   url, chave      → projeto Supabase;
 //   site            → endereço oficial do site (base das etiquetas de QR);
 //                     null = o endereço em que a página abriu;
-//   empresa_padrao  → código de empresa quando o login vem sem código;
-//                     '' = a empresa 1 do banco;
+//   empresa_padrao  → atalho opcional: o login (só usuário e senha) procura a
+//                     pessoa nesta empresa; '' = o banco procura em todas as
+//                     empresas dele (resolver_login, 0009);
 //   marca           → nome mostrado antes do login; null = nome do produto;
 //   termos          → reserva de termos (Obra, Equipamento…) para sessão antiga
 //                     que ainda não trouxe empresa.termos do banco; null = padrão.

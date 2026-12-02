@@ -120,39 +120,12 @@ function apagarSessaoLocal(limparLocal) {
   }
 }
 
-let trocaEmpresaAberta = false;
-
-function prepararCampoEmpresa(trocando) {
-  trocaEmpresaAberta = !!trocando;
-  const api = sessaoPlataforma();
-  const estado = api && api.estadoLoginEmpresa
-    ? api.estadoLoginEmpresa(localStorage, trocaEmpresaAberta)
-    : { lembrada: null, mostrarCampo: true, mostrarLembrada: false, codigo: '' };
-  document.getElementById('loginEmpresaCampo')?.classList.toggle('hidden', !estado.mostrarCampo);
-  document.getElementById('loginEmpresaLembrada')?.classList.toggle('hidden', !estado.mostrarLembrada);
-  const rotulo = document.getElementById('loginEmpresaCodigo');
-  if (rotulo) rotulo.textContent = estado.codigo || '';
-  const input = document.getElementById('loginEmpresa');
-  if (input && estado.mostrarCampo && !input.value && estado.codigo) input.value = estado.codigo;
-}
-
-function abrirTrocaEmpresa() {
-  const input = document.getElementById('loginEmpresa');
-  if (input) input.value = '';
-  prepararCampoEmpresa(true);
-  input?.focus();
-}
-
+// O login pede só usuário e senha: a pessoa já é de uma empresa. O código
+// padrão do endereço (config.js, empresa_padrao) vai como atalho; sem ele, o
+// banco acha a pessoa entre as empresas dele (resolver_login, 0009).
 function codigoEmpresaDoLogin() {
   const api = sessaoPlataforma();
-  const campo = document.getElementById('loginEmpresaCampo');
-  const visivel = !campo || !campo.classList.contains('hidden');
-  const texto = visivel
-    ? (document.getElementById('loginEmpresa')?.value || '')
-    : ((api && api.lerEmpresaLembrada && api.lerEmpresaLembrada(localStorage)) || '');
-  if (api && api.codigoEmpresa) return api.codigoEmpresa(texto);
-  const limpo = String(texto || '').trim().toUpperCase();
-  return limpo;
+  return api && api.codigoEmpresa ? api.codigoEmpresa('') : '';
 }
 
 function erroDeRedeAuth(err) {
@@ -175,7 +148,7 @@ async function realizarLogin(event) {
   }
 
   try {
-    const rEmail = await clienteDB.rpc('resolver_login', { p_texto: loginDigitado, p_empresa: codigoEmpresa });
+    const rEmail = await clienteDB.rpc('resolver_login', { p_texto: loginDigitado, p_empresa: codigoEmpresa || null });
     if (rEmail.error) {
       return alert(erroDeRedeAuth(rEmail.error)
         ? 'Sem conexão com o servidor. Tente de novo com sinal.'
@@ -201,9 +174,13 @@ async function realizarLogin(event) {
       return alert('Seu cadastro está inativo ou incompleto. Procure o administrador.');
     }
 
+    // Guarda a empresa da pessoa (vinda do perfil), não algo digitado.
+    const codigoDaPessoa = (perfil.empresa && perfil.empresa.codigo) || codigoEmpresa;
     const apiSessao = sessaoPlataforma();
-    if (apiSessao && apiSessao.lembrarEmpresa) apiSessao.lembrarEmpresa(localStorage, codigoEmpresa);
-    else localStorage.setItem(chaveLocalCore('empresa_codigo'), codigoEmpresa);
+    if (codigoDaPessoa) {
+      if (apiSessao && apiSessao.lembrarEmpresa) apiSessao.lembrarEmpresa(localStorage, codigoDaPessoa);
+      else localStorage.setItem(chaveLocalCore('empresa_codigo'), String(codigoDaPessoa).toUpperCase());
+    }
     guardarPerfilNaSessao(perfil);
     await inicializarSistemaPosLogin();
   } catch (e) {
@@ -251,7 +228,6 @@ async function encerrarSessaoSemPerguntar() {
 async function restaurarSessaoSalva() {
   obterClienteSupabase();
   const mostrarLogin = () => {
-    prepararCampoEmpresa(false);
     document.getElementById('telaLogin')?.classList.remove('hidden');
     document.getElementById('appPrincipal')?.classList.add('hidden');
   };

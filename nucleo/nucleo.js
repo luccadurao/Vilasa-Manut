@@ -51,7 +51,6 @@
   /** @param {...any} a */ function efetivas(...a) { return N.efetivas(...a); }
   /** @param {...any} a */ function embrulharSessao(...a) { return N.embrulharSessao(...a); }
   /** @param {...any} a */ function emitir(...a) { return N.emitir(...a); }
-  /** @param {...any} a */ function estadoLoginEmpresa(...a) { return N.estadoLoginEmpresa(...a); }
   /** @param {...any} a */ function garantirCarregados(...a) { return N.garantirCarregados(...a); }
   /** @param {...any} a */ function garantirSecoes(...a) { return N.garantirSecoes(...a); }
   /** @param {...any} a */ function gravarSessao(...a) { return N.gravarSessao(...a); }
@@ -191,7 +190,6 @@
       codigoEmpresa,
       lerEmpresaLembrada,
       lembrarEmpresa,
-      estadoLoginEmpresa,
       embrulhar: embrulharSessao,
       gravar: gravarSessao,
       ler: lerSessao,

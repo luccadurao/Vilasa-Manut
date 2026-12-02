@@ -302,7 +302,6 @@
  * @property {(texto: unknown) => string} codigoEmpresa
  * @property {(storage: ArmazemSessao) => string | null} lerEmpresaLembrada
  * @property {(storage: ArmazemSessao, codigo: unknown) => void} lembrarEmpresa
- * @property {(storage: ArmazemSessao, trocando?: boolean) => { lembrada: string | null, mostrarCampo: boolean, mostrarLembrada: boolean, codigo: string }} estadoLoginEmpresa
  * @property {(entrada: any) => SessaoGuardada | null} embrulhar
  * @property {(storage: ArmazemSessao, entrada: any) => SessaoGuardada | null} gravar
  * @property {(storage: ArmazemSessao) => SessaoGuardada | null} ler

@@ -333,6 +333,42 @@ END $$;
 SQL
 fi
 
+# Login só com usuário e senha (0009): sem código, a pessoa é achada em
+# qualquer empresa do banco, mas só se for única.
+if [ "$(sql -tA -c "SELECT count(*) FROM public.migracoes_aplicadas WHERE arquivo = '0009_login_sem_codigo.sql'")" = "1" ]; then
+etapa "3c. login sem código de empresa: acha a pessoa única; repetida entre empresas não entra"
+sql <<'SQL'
+BEGIN;
+DO $$
+BEGIN
+  IF public.resolver_login('mec-fict', NULL) IS DISTINCT FROM 'mec-fict@vilasa.invalid' THEN
+    RAISE EXCEPTION 'sem código, o mecânico fictício não foi achado';
+  END IF;
+  IF public.resolver_login('MEC-FICT', 'VILASA') IS DISTINCT FROM 'mec-fict@vilasa.invalid' THEN
+    RAISE EXCEPTION 'com o código da empresa, o mecânico fictício não foi achado';
+  END IF;
+  IF public.resolver_login('mec-fict', 'OUTRA-VERSAO') IS NOT NULL THEN
+    RAISE EXCEPTION 'com o código de outra empresa, achou o mecânico';
+  END IF;
+END $$;
+INSERT INTO auth.users (id) VALUES ('44444444-4444-4444-8444-444444444444') ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.perfis_usuarios (id, matricula, nome, senha_acesso, cargos_lista, obras_permitidas, ativo, auth_user_id, email_login, empresa_id)
+VALUES ('c4c4c4c4-c4c4-4c4c-8c4c-c4c4c4c4c4c4', 'MEC-FICT', 'Mecânico de Outra Empresa', 'ficticia-nao-e-senha',
+        '["mecanico"]'::jsonb, '["TODAS"]'::jsonb, true, '44444444-4444-4444-8444-444444444444',
+        'mec-fict@outra.login.invalid', '00000000-0000-4000-8000-0000000000aa');
+DO $$
+BEGIN
+  IF public.resolver_login('mec-fict', NULL) IS NOT NULL THEN
+    RAISE EXCEPTION 'matrícula repetida entre empresas entrou sem código';
+  END IF;
+  IF public.resolver_login('mec-fict', 'VILASA') IS DISTINCT FROM 'mec-fict@vilasa.invalid' THEN
+    RAISE EXCEPTION 'com o código, a matrícula repetida não resolveu na empresa certa';
+  END IF;
+END $$;
+ROLLBACK;
+SQL
+fi
+
 ultima="${migracoes[${#migracoes[@]}-1]}"
 reversao="$(reversao_de "$ultima")"
 etapa "4. reversão da última migração: $(basename "$ultima")"
