@@ -2,7 +2,8 @@
 // ============================================================================
 // NÚCLEO DA PLATAFORMA — montagem
 // Junta as partes (nucleo/base.js, resolver.js, permissoes.js, sessao.js,
-// telas.js, marca.js, carregador.js e termos.js), registra o manifesto do
+// telas.js, marca.js, carregador.js, termos.js, formatar.js, cadastros.js e
+// servicos.js), registra o manifesto do
 // núcleo e publica window.Plataforma. Carregue por último entre elas.
 // Nenhuma parte cita módulo de produto pelo nome: o núcleo só percorre o
 // que cada manifesto registrou.
@@ -24,7 +25,7 @@
   const SINAL_DE_CADA_PARTE = {
     base: 'registrar', resolver: 'resolver', permissoes: 'pode', sessao: 'lerSessao',
     telas: 'abrirTela', marca: 'urlCanonica', carregador: 'carregar', termos: 'lerTermo',
-    formatar: 'esc', cadastros: 'abrirCadastros'
+    formatar: 'esc', cadastros: 'abrirCadastros', servicos: 'iniciarSininho'
   };
   for (const [parte, funcao] of Object.entries(SINAL_DE_CADA_PARTE)) {
     if (typeof N[funcao] !== 'function') {
@@ -92,7 +93,11 @@
       'nucleo.ativos': () => (Array.isArray(root.cacheAtivos) ? root.cacheAtivos.slice() : []),
       // Cadastros comuns: Promise com as linhas ativas da empresa.
       'nucleo.pessoas': () => N.listarCadastro('pessoas'),
-      'nucleo.parceiros': () => N.listarCadastro('parceiros')
+      'nucleo.parceiros': () => N.listarCadastro('parceiros'),
+      // Serviços comuns (nucleo/servicos.js): objetos com as funções.
+      'nucleo.anexos': () => N.anexosApi,
+      'nucleo.notificacoes': () => N.notificacoesApi,
+      'nucleo.calendario': () => N.calendarioApi
     })
   }));
 
@@ -110,7 +115,11 @@
       'relatorios.exportar': 'Exportar e imprimir os relatórios da tela atual',
       'nucleo.todos_locais': 'Ver e lançar em todos os locais da empresa',
       'nucleo.cadastros.ver': 'Ver os cadastros comuns (pessoas, parceiros, centros de custo, unidades)',
-      'nucleo.cadastros.editar': 'Criar, editar e inativar os cadastros comuns'
+      'nucleo.cadastros.editar': 'Criar, editar e inativar os cadastros comuns',
+      'nucleo.auditoria.ver': 'Ver o histórico de alterações (quem mudou o quê)',
+      'nucleo.anexos.ver': 'Ver e baixar anexos (fotos e documentos)',
+      'nucleo.anexos.enviar': 'Enviar e inativar anexos',
+      'nucleo.notificacoes.enviar': 'Enviar avisos para pessoas e cargos'
     },
     // Contrato v2: o que é da plataforma (empresa, acesso, locais e ativos).
     tabelas: [
@@ -119,27 +128,39 @@
       'migracoes_aplicadas', 'configuracoes_plataforma', 'configuracoes_sistema',
       'perfis_usuarios', 'locais', 'locais_niveis', 'obras', 'obras_base',
       'tipos_ativo', 'equipamentos', 'equipamentos_historico', 'ativos',
-      'pessoas', 'parceiros', 'centros_custo', 'unidades_medida', 'campos_extras'
+      'pessoas', 'parceiros', 'centros_custo', 'unidades_medida', 'campos_extras',
+      'numeracoes', 'auditoria', 'anexos', 'notificacoes', 'notificacoes_lidas',
+      'feriados', 'turnos'
     ],
-    rpcs: ['resolver_login', 'meu_perfil', 'qr_equipamento', 'rls_auto_enable'],
+    rpcs: ['resolver_login', 'meu_perfil', 'qr_equipamento', 'rls_auto_enable', 'notificar', 'dia_util'],
     fornece: {
       'nucleo.locais': 'Locais da empresa e o local ativo',
       'nucleo.ativos': 'Ativos (equipamentos) da empresa',
       'nucleo.pessoas': 'Pessoas da empresa (cadastro comum)',
-      'nucleo.parceiros': 'Clientes, fornecedores e prestadores (cadastro comum)'
+      'nucleo.parceiros': 'Clientes, fornecedores e prestadores (cadastro comum)',
+      'nucleo.anexos': 'Enviar, listar e abrir anexos de qualquer registro',
+      'nucleo.notificacoes': 'Avisos para pessoas e cargos',
+      'nucleo.calendario': 'Feriados, turnos e dia útil'
     },
     eventos: { emite: ['nucleo.contexto_mudou'] },
     offline: {
       tabelas: ['equipamentos', 'obras'],
       cache: ['obras_ativas', 'obras', 'equipamentos',
-        'cad_pessoas', 'cad_parceiros', 'cad_centros_custo', 'cad_unidades_medida', 'cad_campos_extras']
+        'cad_pessoas', 'cad_parceiros', 'cad_centros_custo', 'cad_unidades_medida', 'cad_campos_extras',
+        'cad_feriados', 'cad_turnos', 'notificacoes', 'notificacoes_lidas']
     },
     cargos_padrao: {
-      almoxarife: ['relatorios.exportar'],
-      pcm: ['relatorios.exportar', 'nucleo.cadastros.ver'],
-      gestor: ['relatorios.exportar', 'nucleo.todos_locais', 'nucleo.cadastros.ver'],
-      engenheiro: ['relatorios.exportar', 'nucleo.todos_locais', 'nucleo.cadastros.ver'],
-      admin: ['relatorios.exportar', 'nucleo.todos_locais', 'nucleo.cadastros.ver', 'nucleo.cadastros.editar']
+      mecanico: ['nucleo.anexos.ver', 'nucleo.anexos.enviar'],
+      encarregado: ['nucleo.anexos.ver'],
+      almoxarife: ['relatorios.exportar', 'nucleo.anexos.ver', 'nucleo.anexos.enviar'],
+      pcm: ['relatorios.exportar', 'nucleo.cadastros.ver', 'nucleo.anexos.ver', 'nucleo.anexos.enviar',
+        'nucleo.notificacoes.enviar'],
+      gestor: ['relatorios.exportar', 'nucleo.todos_locais', 'nucleo.cadastros.ver', 'nucleo.anexos.ver',
+        'nucleo.notificacoes.enviar'],
+      engenheiro: ['relatorios.exportar', 'nucleo.todos_locais', 'nucleo.cadastros.ver', 'nucleo.anexos.ver',
+        'nucleo.anexos.enviar', 'nucleo.notificacoes.enviar'],
+      admin: ['relatorios.exportar', 'nucleo.todos_locais', 'nucleo.cadastros.ver', 'nucleo.cadastros.editar',
+        'nucleo.auditoria.ver', 'nucleo.anexos.ver', 'nucleo.anexos.enviar', 'nucleo.notificacoes.enviar']
     },
     acoes_legadas: {
       exportar_relatorios: 'relatorios.exportar'
@@ -209,9 +230,13 @@
       listar: N.listarCadastro,
       camposExtras: N.camposExtras,
       montarRegistro: N.montarRegistro,
-      gravar: N.gravarCadastro
+      gravar: N.gravarCadastro,
+      camposMudados: N.camposMudados
     }),
-    util: N.utilApi
+    util: N.utilApi,
+    anexos: N.anexosApi,
+    notificacoes: N.notificacoesApi,
+    calendario: N.calendarioApi
   };
 
   root.Plataforma = api;

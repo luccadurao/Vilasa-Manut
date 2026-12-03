@@ -39,6 +39,10 @@
     'centro_custo.plural': 'Centros de custo',
     'unidade': 'Unidade',
     'unidade.plural': 'Unidades',
+    'feriado': 'Feriado',
+    'feriado.plural': 'Feriados',
+    'turno': 'Turno',
+    'turno.plural': 'Turnos',
     'documento': 'CPF/CNPJ'
   };
 

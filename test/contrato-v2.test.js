@@ -190,6 +190,14 @@ test('regra 4: consome aponta para serviço que existe e cujo dono está nas dep
   b = base();
   mod(b, 'vendas').fornece = { 'pedidos.todos': 'x' };
   acusa(erros(b), /serviço "pedidos.todos" não usa o prefixo "vendas."/);
+  // Quem usa anexos declara <id>.ver (o banco exige ver o módulo do anexo).
+  b = base();
+  mod(b, 'nucleo').fornece = { ...mod(b, 'nucleo').fornece, 'nucleo.anexos': 'Anexos' };
+  mod(b, 'rh').consome = ['nucleo.anexos'];
+  mod(b, 'rh').permissoes = {};
+  acusa(erros(b), /rh: consome "nucleo.anexos", mas não declara a permissão "rh.ver"/);
+  mod(b, 'rh').permissoes = { 'rh.ver': 'Ver RH' };
+  assert.deepEqual(erros(b), []);
 });
 
 test('regra 5: eventos com prefixo e só se ouve o que alguém emite', () => {

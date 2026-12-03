@@ -377,6 +377,10 @@ async function inicializarSistemaPosLogin() {
     const painel = document.querySelector('#appPrincipal main');
     if (painel) Plataforma.telas.garantirSecoes(painel);
   }
+  // Sininho de avisos do núcleo (0010). Sem a parte carregada, segue sem ele.
+  if (window.Plataforma && Plataforma.notificacoes) {
+    Plataforma.notificacoes.iniciarSininho(document.getElementById('sininhoAvisos'));
+  }
 
   mostrarAvisoModulosBloqueados(carga);
   const primeiraAba = window.Plataforma && Plataforma.telas ? Plataforma.telas.primeiraVisivel() : null;

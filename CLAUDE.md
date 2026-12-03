@@ -21,7 +21,7 @@ já existe), comentários, mensagens de commit, títulos e textos de PR, telas.
 - `nucleo/` — núcleo da plataforma: registro de módulos, contrato, permissões,
   carregador, QR, cadastro de ativos. `nucleo/tipos.js` define o contrato (JSDoc).
   O núcleo é dividido em partes (`base`, `resolver`, `permissoes`, `sessao`,
-  `telas`, `marca`, `carregador`, `termos`, `formatar`, `cadastros`), carregadas nessa ordem antes de
+  `telas`, `marca`, `carregador`, `termos`, `formatar`, `cadastros`, `servicos`), carregadas nessa ordem antes de
   `nucleo/nucleo.js`, que monta o `Plataforma`. As partes conversam por um objeto
   interno que some do `window` no fim; parte nova entra na lista de
   `scripts/carregar-sandbox.js`, no `index.html`, no `qr.html` e no `sw.js`.
@@ -63,6 +63,15 @@ já existe), comentários, mensagens de commit, títulos e textos de PR, telas.
   (tela "Cadastros", permissões `nucleo.cadastros.*`). Módulo novo usa esses
   cadastros por FK (`empresa_id`, `id`); não cria tabela própria de pessoa,
   cliente, fornecedor, centro de custo ou unidade.
+- Serviços comuns do núcleo (0010), também pelo `ctx.servico('nucleo.…')`:
+  numeração no banco (trigger `app.numerar('<modulo>.<serie>', '<coluna>')`,
+  sem buraco), auditoria no banco (`SELECT app.auditar_tabela('public.<tabela>')`
+  na migração do módulo; nada de gravar histórico pelo front),
+  `Plataforma.anexos` (bucket privado `anexos`, caminho
+  `<empresa>/<modulo>/<tabela>/<registro>/<arquivo>`), `Plataforma.notificacoes`
+  (aviso para perfil ou cargo; sininho no topo; dentro de RPC de módulo, use
+  `app.notificar`) e `Plataforma.calendario` (feriados, turnos, `dia_util`).
+  Módulo novo não cria tabela própria de anexo, aviso, histórico ou feriado.
 - `offline_sync.js` — fila offline (por empresa e módulo) e cache.
 - `sw.js` — service worker; `nucleo/versao.js` — versão do app servido.
 - `banco/migracoes/` — migrações numeradas; `banco/migracoes/reverter/` — reversões;
@@ -99,6 +108,13 @@ já existe), comentários, mensagens de commit, títulos e textos de PR, telas.
    - função `SECURITY DEFINER` tem `search_path` vazio e chama
      `app.exigir('<modulo>.<acao>')`. Exceções do portal público, de propósito:
      `resolver_login`, `meu_perfil`, `qr_equipamento`, `lancar_horimetro`.
+     Também sem `exigir`: funções de trigger (`app.auditar`, `app.numerar`),
+     auxiliares das políticas, que só respondem sim/não ou o id da sessão
+     (`app.empresa_atual`, `app.perfil_atual`, `app.cargos`, `app.pode`,
+     `app.modulo_ativo`, `app.pode_anexo`), e as internas sem grant ao app
+     (`app.proximo_numero`, `app.notificar`).
+     Anexo de módulo exige `nucleo.anexos.*` e `<modulo>.ver` (`app.pode_anexo`):
+     módulo que consome `nucleo.anexos` declara `<id>.ver`.
 5. **Permissões vêm do manifesto.** Não teste cargo pelo nome no código
    (`if (cargo === 'pcm')`). Use `Plataforma.permissoes.pode('<modulo>.<acao>')` no front e
    `app.pode(...)`/`app.exigir(...)` no banco.

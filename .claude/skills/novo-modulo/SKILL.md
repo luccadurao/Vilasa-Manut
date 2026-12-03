@@ -38,6 +38,11 @@ módulo que depende de outro.
    leia em páginas com `Plataforma.util.paginar`. Pessoa, cliente, fornecedor,
    centro de custo e unidade vêm dos cadastros do núcleo (FK + serviços
    `nucleo.pessoas`/`nucleo.parceiros`): não crie tabela própria disso.
+   Anexo, aviso e calendário também são do núcleo: `ctx.servico('nucleo.anexos')`,
+   `'nucleo.notificacoes'` e `'nucleo.calendario'` (ponha em `consome`). Número
+   sequencial (pedido nº, OS nº) e histórico de alteração são do banco: na
+   migração do módulo, trigger `app.numerar('<id>.<serie>', '<coluna>')` e
+   `SELECT app.auditar_tabela('public.<tabela>')`.
    Use `Plataforma.permissoes.pode(...)` para cada ação e `Plataforma.termo(...)`
    para textos como local/ativo (nunca "Obra" ou nome de cliente fixo). Chave
    no localStorage só por `PlataformaProduto.chave(...)`. Lançamento de campo passa pela fila do
