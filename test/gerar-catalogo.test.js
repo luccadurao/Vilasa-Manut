@@ -8,7 +8,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const { carregarPlataforma } = require('../scripts/carregar-sandbox');
-const { gerarCatalogoSql, conferirCatalogo, ultimoBlocoDasMigracoes } = require('../scripts/gerar-catalogo-sql');
+const {
+  gerarCatalogoSql, gerarDonosSql, conferirCatalogo, conferirIsolarTabela, ultimoBlocoDasMigracoes,
+  INICIO_DONOS, FIM_DONOS
+} = require('../scripts/gerar-catalogo-sql');
 
 const raiz = path.resolve(__dirname, '..');
 
@@ -33,6 +36,40 @@ test('mudar uma permissão no manifesto exige um bloco novo', () => {
   const atual = /** @type {any} */ (ultimoBlocoDasMigracoes(raiz)).bloco;
   assert.notEqual(novo, atual);
   assert.match(novo, /\('os\.nova', 'os', 'Nova'\)/);
+});
+
+test('fase 5: o dono de cada tabela sai de manifesto.tabelas e a última migração o traz', () => {
+  const { Plataforma } = carregarPlataforma(raiz);
+  const a = gerarDonosSql(Plataforma.modulos.lista());
+  assert.equal(a, gerarDonosSql(Plataforma.modulos.lista().slice().reverse()));
+  const ultimo = ultimoBlocoDasMigracoes(raiz, INICIO_DONOS, FIM_DONOS);
+  assert.ok(ultimo, 'nenhuma migração traz o bloco de donos');
+  assert.equal(ultimo.bloco, a);
+  assert.match(a, /\('ordens_servico', 'os'\)/);
+  assert.match(a, /\('diario_horimetro', 'frota'\)/);
+  assert.match(a, /\('equipamentos', 'nucleo'\)/);
+});
+
+test('fase 5: tabela nova num manifesto exige um bloco de donos novo', () => {
+  const { Plataforma } = carregarPlataforma(raiz);
+  const lista = Plataforma.modulos.lista().map((m) => Object.assign({}, m));
+  const diesel = lista.find((m) => m.id === 'diesel');
+  diesel.tabelas = [...diesel.tabelas, 'diesel_novidade'];
+  const novo = gerarDonosSql(lista);
+  assert.notEqual(novo, /** @type {any} */ (ultimoBlocoDasMigracoes(raiz, INICIO_DONOS, FIM_DONOS)).bloco);
+  assert.match(novo, /\('diesel_novidade', 'diesel'\)/);
+});
+
+test('fase 5: app.isolar_tabela com dono diferente do manifesto é recusado', () => {
+  const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'isolar-'));
+  fs.mkdirSync(path.join(tmp, 'banco', 'migracoes'), { recursive: true });
+  fs.writeFileSync(path.join(tmp, 'banco', 'migracoes', '0099_x.sql'),
+    "SELECT app.isolar_tabela('public.diesel_tanques', 'os');\nSELECT app.isolar_tabela('public.ordens_servico', 'os');\n");
+  const manifestos = [{ id: 'os', tabelas: ['ordens_servico'] }, { id: 'diesel', tabelas: ['diesel_tanques'] }];
+  const erros = conferirIsolarTabela(tmp, manifestos);
+  assert.equal(erros.length, 1);
+  assert.match(erros[0], /diesel_tanques pelo módulo os/);
+  fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 test('texto com aspas vira literal SQL seguro', () => {

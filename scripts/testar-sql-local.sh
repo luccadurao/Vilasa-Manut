@@ -847,6 +847,180 @@ ROLLBACK;
 SQL
 fi
 
+# Isolamento no banco (0011): cada perfil só enxerga e grava a própria
+# empresa, tabela de módulo desligado some e o portal QR respeita a Frota.
+# Tudo numa transação desfeita no fim.
+if [ -n "$(sql -tA -c "SELECT to_regprocedure('app.modulo_ativo_na(uuid, text)')")" ]; then
+etapa "3e. isolamento: outra empresa invisível, módulo desligado some, portal QR respeita a Frota"
+sql <<'SQL'
+\set ON_ERROR_STOP 1
+BEGIN;
+-- Desliga um módulo e, antes, os que dependem dele (como o dono da plataforma).
+CREATE FUNCTION pg_temp.desligar(p_empresa uuid, p_modulo text) RETURNS void
+LANGUAGE plpgsql AS $f$
+DECLARE d text;
+BEGIN
+  FOR d IN
+    SELECT em.modulo_id FROM public.empresa_modulos em JOIN public.modulos m ON m.id = em.modulo_id
+    WHERE em.empresa_id = p_empresa AND em.ativo AND p_modulo = ANY (coalesce(m.depende, ARRAY[]::text[]))
+  LOOP
+    PERFORM pg_temp.desligar(p_empresa, d);
+  END LOOP;
+  UPDATE public.empresa_modulos SET ativo = false WHERE empresa_id = p_empresa AND modulo_id = p_modulo AND ativo;
+END $f$;
+
+-- Dados da outra empresa e um pcm na empresa 1.
+INSERT INTO auth.users (id) VALUES ('44444444-4444-4444-8444-444444444444') ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.perfis_usuarios (id, matricula, nome, senha_acesso, cargos_lista, obras_permitidas, ativo, auth_user_id, empresa_id)
+VALUES
+  ('e4e4e4e4-e4e4-4e4e-8e4e-e4e4e4e4e4e4', 'PCM-FICT', 'PCM FICTICIO', 'ficticia-nao-e-senha', '["pcm"]', '["TODAS"]', true,
+   '44444444-4444-4444-8444-444444444444', '00000000-0000-0000-0000-000000000001'),
+  ('e5e5e5e5-e5e5-4e5e-8e5e-e5e5e5e5e5e5', 'OUTRA-FICT', 'PERFIL DE OUTRA EMPRESA', 'ficticia-nao-e-senha', '["admin"]', '["TODAS"]', true,
+   NULL, '00000000-0000-4000-8000-0000000000aa');
+INSERT INTO public.equipamentos (id, tag, nome, unidade_medida, horimetro_atual, empresa_id, situacao_ciclo)
+VALUES ('e6e6e6e6-e6e6-4e6e-8e6e-e6e6e6e6e6e6', 'QR-OUTRA', 'MAQUINA DE OUTRA EMPRESA', 'H', 5,
+        '00000000-0000-4000-8000-0000000000aa', 'ativo');
+INSERT INTO public.ordens_servico (id, equipamento_id, descricao_problema, empresa_id)
+VALUES ('e7e7e7e7-e7e7-4e7e-8e7e-e7e7e7e7e7e7', 'e6e6e6e6-e6e6-4e6e-8e6e-e6e6e6e6e6e6', 'OS DE OUTRA EMPRESA',
+        '00000000-0000-4000-8000-0000000000aa');
+INSERT INTO public.diario_horimetro (id, equipamento_id, leitura, empresa_id)
+VALUES ('e8e8e8e8-e8e8-4e8e-8e8e-e8e8e8e8e8e8', 'e6e6e6e6-e6e6-4e6e-8e6e-e6e6e6e6e6e6', 6,
+        '00000000-0000-4000-8000-0000000000aa');
+INSERT INTO public.pecas_estoque (id, descricao, empresa_id)
+VALUES ('e9e9e9e9-e9e9-4e9e-8e9e-e9e9e9e9e9e9', 'PECA DE OUTRA EMPRESA', '00000000-0000-4000-8000-0000000000aa');
+
+-- Admin da empresa 1: não lê, não altera nem grava na outra empresa.
+SELECT set_config('request.jwt.claim.sub', '33333333-3333-4333-8333-333333333333', true);
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE v_n integer;
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.ordens_servico WHERE empresa_id <> app.empresa_atual())
+     OR EXISTS (SELECT 1 FROM public.diario_horimetro WHERE empresa_id <> app.empresa_atual())
+     OR EXISTS (SELECT 1 FROM public.pecas_estoque WHERE empresa_id <> app.empresa_atual())
+     OR EXISTS (SELECT 1 FROM public.equipamentos WHERE empresa_id <> app.empresa_atual())
+     -- perfis_usuarios só libera algumas colunas ao app (sem empresa_id).
+     OR EXISTS (SELECT 1 FROM public.perfis_usuarios WHERE id = 'e5e5e5e5-e5e5-4e5e-8e5e-e5e5e5e5e5e5') THEN
+    RAISE EXCEPTION 'admin da empresa 1 leu dado da outra empresa';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.perfis_usuarios) OR NOT EXISTS (SELECT 1 FROM public.equipamentos) THEN
+    RAISE EXCEPTION 'admin deixou de ler a própria empresa';
+  END IF;
+  UPDATE public.ordens_servico SET descricao_problema = 'INVADIDA' WHERE id = 'e7e7e7e7-e7e7-4e7e-8e7e-e7e7e7e7e7e7';
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  IF v_n <> 0 THEN RAISE EXCEPTION 'admin alterou OS de outra empresa'; END IF;
+  BEGIN
+    INSERT INTO public.pecas_estoque (descricao, empresa_id) VALUES ('INVASORA', '00000000-0000-4000-8000-0000000000aa');
+    RAISE EXCEPTION 'admin gravou peça na outra empresa';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    UPDATE public.pecas_estoque SET empresa_id = '00000000-0000-4000-8000-0000000000aa'
+    WHERE empresa_id = app.empresa_atual();
+    INSERT INTO public.pecas_estoque (descricao) VALUES ('PECA PROPRIA');
+    UPDATE public.pecas_estoque SET empresa_id = '00000000-0000-4000-8000-0000000000aa' WHERE descricao = 'PECA PROPRIA';
+    RAISE EXCEPTION 'admin mudou peça de empresa';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
+RESET ROLE;
+
+-- Mecânico continua lendo a OS da empresa dele.
+SELECT set_config('request.jwt.claim.sub', '11111111-1111-4111-8111-111111111111', true);
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.ordens_servico WHERE id = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee') THEN
+    RAISE EXCEPTION 'mecânico deixou de ler a OS da própria empresa';
+  END IF;
+  BEGIN
+    INSERT INTO public.diesel_tanques (codigo) VALUES ('MEC-NAO');
+    RAISE EXCEPTION 'mecânico gravou diesel sem diesel.gerenciar';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
+RESET ROLE;
+
+-- PCM grava diesel (diesel.gerenciar, antes pelo nome do cargo).
+SELECT set_config('request.jwt.claim.sub', '44444444-4444-4444-8444-444444444444', true);
+SET LOCAL ROLE authenticated;
+INSERT INTO public.diesel_tanques (id, codigo) VALUES ('eaeaeaea-eaea-4eae-8eae-eaeaeaeaeaea', 'TQ-FICT');
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.diesel_tanques WHERE id = 'eaeaeaea-eaea-4eae-8eae-eaeaeaeaeaea') THEN
+    RAISE EXCEPTION 'pcm não leu o tanque que gravou';
+  END IF;
+END $$;
+RESET ROLE;
+
+-- Diesel desligado: some e não grava. Religado: volta.
+SELECT pg_temp.desligar('00000000-0000-0000-0000-000000000001', 'diesel');
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.diesel_tanques) THEN
+    RAISE EXCEPTION 'tanque apareceu com o diesel desligado';
+  END IF;
+  BEGIN
+    INSERT INTO public.diesel_tanques (codigo) VALUES ('TQ-DESLIGADO');
+    RAISE EXCEPTION 'pcm gravou diesel com o módulo desligado';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
+RESET ROLE;
+UPDATE public.empresa_modulos SET ativo = true
+WHERE empresa_id = '00000000-0000-0000-0000-000000000001' AND modulo_id = 'diesel';
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.diesel_tanques WHERE id = 'eaeaeaea-eaea-4eae-8eae-eaeaeaeaeaea') THEN
+    RAISE EXCEPTION 'tanque não voltou com o diesel religado';
+  END IF;
+END $$;
+RESET ROLE;
+
+-- Portal QR (anon): lança com a Frota ligada; com a Frota desligada, recusa.
+-- Última leitura antiga, para o limite de salto não atrapalhar.
+UPDATE public.equipamentos SET horimetro_atual = 10, horimetro_atualizado_em = now() - interval '10 days'
+WHERE id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+SELECT set_config('request.jwt.claim.sub', '', true);
+SET LOCAL ROLE anon;
+DO $$
+DECLARE r jsonb;
+BEGIN
+  r := public.lancar_horimetro('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 15, 'OPERADOR FICTICIO');
+  IF NOT coalesce((r ->> 'ok')::boolean, false) THEN
+    RAISE EXCEPTION 'leitura com a Frota ligada não entrou: %', r;
+  END IF;
+END $$;
+RESET ROLE;
+SELECT pg_temp.desligar('00000000-0000-0000-0000-000000000001', 'frota');
+SET LOCAL ROLE anon;
+DO $$
+BEGIN
+  PERFORM public.lancar_horimetro('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 16, 'OPERADOR FICTICIO');
+  RAISE EXCEPTION 'leitura entrou com a Frota desligada';
+EXCEPTION WHEN SQLSTATE 'P0001' THEN
+  IF SQLERRM NOT LIKE 'MODULO_DESLIGADO%' THEN RAISE; END IF;
+END $$;
+RESET ROLE;
+-- Com a Frota desligada, o horímetro também some para quem está logado.
+SELECT set_config('request.jwt.claim.sub', '33333333-3333-4333-8333-333333333333', true);
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.diario_horimetro) THEN
+    RAISE EXCEPTION 'leitura apareceu com a Frota desligada';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.equipamentos) THEN
+    RAISE EXCEPTION 'ativo (núcleo) sumiu junto com a Frota';
+  END IF;
+END $$;
+RESET ROLE;
+ROLLBACK;
+SQL
+fi
+
 ultima="${migracoes[${#migracoes[@]}-1]}"
 reversao="$(reversao_de "$ultima")"
 etapa "4. reversão da última migração: $(basename "$ultima")"

@@ -45,15 +45,16 @@
       'estoque.ver': 'Ver o almoxarifado',
       'estoque.catalogo': 'Cadastrar e editar o catálogo',
       'estoque.entrada': 'Lançar nota fiscal de entrada',
-      'estoque.baixar': 'Dar baixa de peças'
+      'estoque.baixar': 'Dar baixa de peças',
+      'estoque.fora_custo': 'Marcar notas fora do custo'
     },
     cargos_padrao: {
       mecanico: ['estoque.ver'],
       almoxarife: ['estoque.ver', 'estoque.catalogo', 'estoque.entrada', 'estoque.baixar'],
-      pcm: ['estoque.ver'],
+      pcm: ['estoque.ver', 'estoque.fora_custo'],
       gestor: ['estoque.ver'],
-      engenheiro: ['estoque.ver', 'estoque.catalogo', 'estoque.entrada', 'estoque.baixar'],
-      admin: ['estoque.ver', 'estoque.catalogo', 'estoque.entrada', 'estoque.baixar']
+      engenheiro: ['estoque.ver', 'estoque.catalogo', 'estoque.entrada', 'estoque.baixar', 'estoque.fora_custo'],
+      admin: ['estoque.ver', 'estoque.catalogo', 'estoque.entrada', 'estoque.baixar', 'estoque.fora_custo']
     },
     acoes_legadas: {
       gerenciar_catalogo_estoque: 'estoque.catalogo',

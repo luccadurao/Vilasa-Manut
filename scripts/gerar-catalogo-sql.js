@@ -5,7 +5,8 @@
 // modulos, permissoes e cargo_permissoes padrão saem daqui, nunca à mão.
 //
 //   node scripts/gerar-catalogo-sql.js            imprime o bloco
-//   node scripts/gerar-catalogo-sql.js --conferir confere o último bloco das migrações
+//   node scripts/gerar-catalogo-sql.js --donos    imprime o bloco de donos das tabelas
+//   node scripts/gerar-catalogo-sql.js --conferir confere os últimos blocos das migrações
 //
 // Mudou permissão, cargo padrão, nome, categoria, versão ou dependência de um
 // módulo? Gere o bloco e cole numa migração NOVA, entre as linhas
@@ -19,6 +20,8 @@ const { carregarPlataforma } = require('./carregar-sandbox');
 
 const INICIO = '-- <<catalogo-gerado>>';
 const FIM = '-- <<fim-catalogo-gerado>>';
+const INICIO_DONOS = '-- <<donos-tabelas>>';
+const FIM_DONOS = '-- <<fim-donos-tabelas>>';
 
 /**
  * @param {unknown} v
@@ -106,20 +109,47 @@ function gerarCatalogoSql(manifestos) {
 }
 
 /**
+ * Dono de cada tabela (manifesto.tabelas), para a política "isolamento" da
+ * RLS: a tabela de um módulo só aparece com o módulo ligado na empresa.
+ * Cria a tabela temporária donos_tabelas(tabela, dono), apagada no commit.
+ * @param {any[]} manifestos
+ * @returns {string}
+ */
+function gerarDonosSql(manifestos) {
+  /** @type {Array<[string, string]>} */
+  const pares = [];
+  for (const m of manifestos.filter((x) => x && x.id)) {
+    for (const t of m.tabelas || []) pares.push([String(t), m.id]);
+  }
+  pares.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  return [
+    INICIO_DONOS,
+    '-- Gerado por scripts/gerar-catalogo-sql.js a partir de manifesto.tabelas. Não edite à mão.',
+    'DROP TABLE IF EXISTS pg_temp.donos_tabelas;',
+    'CREATE TEMP TABLE donos_tabelas (tabela text PRIMARY KEY, dono text NOT NULL) ON COMMIT DROP;',
+    'INSERT INTO pg_temp.donos_tabelas (tabela, dono) VALUES',
+    pares.map(([t, d]) => `  (${lit(t)}, ${lit(d)})`).join(',\n') + ';',
+    FIM_DONOS
+  ].join('\n');
+}
+
+/**
  * Último bloco gerado nas migrações, em ordem de número.
  * @param {string} raiz
+ * @param {string} [inicio]
+ * @param {string} [fim]
  * @returns {{ arquivo: string, bloco: string } | null}
  */
-function ultimoBlocoDasMigracoes(raiz) {
+function ultimoBlocoDasMigracoes(raiz, inicio = INICIO, fim = FIM) {
   const pasta = path.join(raiz, 'banco', 'migracoes');
   const arquivos = fs.readdirSync(pasta).filter((n) => /^\d{4}_.*\.sql$/.test(n)).sort();
   /** @type {{ arquivo: string, bloco: string } | null} */
   let achado = null;
   for (const nome of arquivos) {
     const texto = fs.readFileSync(path.join(pasta, nome), 'utf8');
-    const i = texto.lastIndexOf(INICIO);
-    const j = texto.lastIndexOf(FIM);
-    if (i >= 0 && j > i) achado = { arquivo: nome, bloco: texto.slice(i, j + FIM.length) };
+    const i = texto.lastIndexOf(inicio);
+    const j = texto.lastIndexOf(fim);
+    if (i >= 0 && j > i) achado = { arquivo: nome, bloco: texto.slice(i, j + fim.length) };
   }
   return achado;
 }
@@ -133,11 +163,49 @@ function conferirCatalogo(raiz) {
   const esperado = gerarCatalogoSql(Plataforma.modulos.lista());
   const achado = ultimoBlocoDasMigracoes(raiz);
   if (!achado) return ['Catálogo SQL: nenhuma migração tem o bloco gerado (rode node scripts/gerar-catalogo-sql.js).'];
+  /** @type {string[]} */
+  const erros = [];
   if (achado.bloco.replace(/\r\n/g, '\n') !== esperado) {
-    return [`Catálogo SQL: o bloco gerado de ${achado.arquivo} não bate com os manifestos. ` +
-      'Rode node scripts/gerar-catalogo-sql.js e cole o resultado numa migração nova.'];
+    erros.push(`Catálogo SQL: o bloco gerado de ${achado.arquivo} não bate com os manifestos. ` +
+      'Rode node scripts/gerar-catalogo-sql.js e cole o resultado numa migração nova.');
   }
-  return [];
+  const donos = ultimoBlocoDasMigracoes(raiz, INICIO_DONOS, FIM_DONOS);
+  if (donos && donos.bloco.replace(/\r\n/g, '\n') !== gerarDonosSql(Plataforma.modulos.lista())) {
+    erros.push(`Donos das tabelas: o bloco de ${donos.arquivo} não bate com manifesto.tabelas. ` +
+      'Rode node scripts/gerar-catalogo-sql.js --donos e cole o resultado numa migração nova.');
+  }
+  erros.push(...conferirIsolarTabela(raiz, Plataforma.modulos.lista()));
+  return erros;
+}
+
+/**
+ * Toda chamada app.isolar_tabela('public.<tabela>', '<dono>') nas migrações
+ * tem que apontar o mesmo dono que manifesto.tabelas.
+ * @param {string} raiz
+ * @param {any[]} manifestos
+ * @returns {string[]}
+ */
+function conferirIsolarTabela(raiz, manifestos) {
+  /** @type {Map<string, string>} */
+  const dono = new Map();
+  for (const m of manifestos.filter((x) => x && x.id)) {
+    for (const t of m.tabelas || []) dono.set(String(t), m.id);
+  }
+  const pasta = path.join(raiz, 'banco', 'migracoes');
+  /** @type {string[]} */
+  const erros = [];
+  const re = /app\.isolar_tabela\(\s*'(?:public\.)?([a-z0-9_]+)'\s*,\s*'([a-z0-9_]+)'\s*\)/g;
+  for (const nome of fs.readdirSync(pasta).filter((n) => /^\d{4}_.*\.sql$/.test(n)).sort()) {
+    const texto = fs.readFileSync(path.join(pasta, nome), 'utf8');
+    for (const achado of texto.matchAll(re)) {
+      const [, tabela, quem] = achado;
+      if (dono.get(tabela) !== quem) {
+        erros.push(`Isolamento: ${nome} isola ${tabela} pelo módulo ${quem}, mas o dono no manifesto é ` +
+          `${dono.get(tabela) || 'ninguém'}.`);
+      }
+    }
+  }
+  return erros;
 }
 
 if (require.main === module) {
@@ -147,10 +215,16 @@ if (require.main === module) {
     for (const e of erros) console.error(e);
     if (erros.length) process.exit(1);
     console.log('Catálogo ok.');
+  } else if (process.argv.includes('--donos')) {
+    const { Plataforma } = carregarPlataforma(raiz);
+    process.stdout.write(gerarDonosSql(Plataforma.modulos.lista()) + '\n');
   } else {
     const { Plataforma } = carregarPlataforma(raiz);
     process.stdout.write(gerarCatalogoSql(Plataforma.modulos.lista()) + '\n');
   }
 }
 
-module.exports = { gerarCatalogoSql, ultimoBlocoDasMigracoes, conferirCatalogo, INICIO, FIM };
+module.exports = {
+  gerarCatalogoSql, gerarDonosSql, ultimoBlocoDasMigracoes, conferirCatalogo, conferirIsolarTabela,
+  INICIO, FIM, INICIO_DONOS, FIM_DONOS
+};
