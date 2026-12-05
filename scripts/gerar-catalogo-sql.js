@@ -5,7 +5,9 @@
 // modulos, permissoes e cargo_permissoes padrão saem daqui, nunca à mão.
 //
 //   node scripts/gerar-catalogo-sql.js            imprime o bloco
-//   node scripts/gerar-catalogo-sql.js --donos    imprime o bloco de donos das tabelas
+//   node scripts/gerar-catalogo-sql.js --donos    imprime o bloco de donos das tabelas (só
+//                                                 para refazer tudo; tabela nova usa
+//                                                 app.isolar_tabela numa migração nova)
 //   node scripts/gerar-catalogo-sql.js --conferir confere os últimos blocos das migrações
 //
 // Mudou permissão, cargo padrão, nome, categoria, versão ou dependência de um
@@ -122,6 +124,7 @@ function gerarDonosSql(manifestos) {
     for (const t of m.tabelas || []) pares.push([String(t), m.id]);
   }
   pares.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  if (!pares.length) throw new Error('gerarDonosSql: nenhum manifesto declara tabelas.');
   return [
     INICIO_DONOS,
     '-- Gerado por scripts/gerar-catalogo-sql.js a partir de manifesto.tabelas. Não edite à mão.',
@@ -169,40 +172,52 @@ function conferirCatalogo(raiz) {
     erros.push(`Catálogo SQL: o bloco gerado de ${achado.arquivo} não bate com os manifestos. ` +
       'Rode node scripts/gerar-catalogo-sql.js e cole o resultado numa migração nova.');
   }
-  const donos = ultimoBlocoDasMigracoes(raiz, INICIO_DONOS, FIM_DONOS);
-  if (donos && donos.bloco.replace(/\r\n/g, '\n') !== gerarDonosSql(Plataforma.modulos.lista())) {
-    erros.push(`Donos das tabelas: o bloco de ${donos.arquivo} não bate com manifesto.tabelas. ` +
-      'Rode node scripts/gerar-catalogo-sql.js --donos e cole o resultado numa migração nova.');
-  }
-  erros.push(...conferirIsolarTabela(raiz, Plataforma.modulos.lista()));
+  erros.push(...conferirDonos(raiz, Plataforma.modulos.lista()));
   return erros;
 }
 
 /**
- * Toda chamada app.isolar_tabela('public.<tabela>', '<dono>') nas migrações
- * tem que apontar o mesmo dono que manifesto.tabelas.
+ * Dono de cada tabela no banco: o último bloco <<donos-tabelas>> e, depois
+ * dele, cada app.isolar_tabela('public.<tabela>', '<dono>') das migrações
+ * seguintes (a última chamada vale). Tem que bater com manifesto.tabelas.
+ * Tabela nova ou dono trocado: migração NOVA com app.isolar_tabela, nunca
+ * editar a migração do bloco.
  * @param {string} raiz
  * @param {any[]} manifestos
  * @returns {string[]}
  */
-function conferirIsolarTabela(raiz, manifestos) {
+function conferirDonos(raiz, manifestos) {
   /** @type {Map<string, string>} */
-  const dono = new Map();
+  const esperado = new Map();
   for (const m of manifestos.filter((x) => x && x.id)) {
-    for (const t of m.tabelas || []) dono.set(String(t), m.id);
+    for (const t of m.tabelas || []) esperado.set(String(t), m.id);
   }
   const pasta = path.join(raiz, 'banco', 'migracoes');
+  const arquivos = fs.readdirSync(pasta).filter((n) => /^\d{4}_.*\.sql$/.test(n)).sort();
+  /** @type {Map<string, string>} */
+  const noBanco = new Map();
+  let temBloco = false;
+  const reBloco = /\(\s*'([a-z0-9_]+)'\s*,\s*'([a-z0-9_]+)'\s*\)/g;
+  const reIsolar = /app\.isolar_tabela\(\s*'(?:public\.)?([a-z0-9_]+)'\s*,\s*'([a-z0-9_]+)'\s*\)/g;
+  for (const nome of arquivos) {
+    const texto = fs.readFileSync(path.join(pasta, nome), 'utf8');
+    const i = texto.lastIndexOf(INICIO_DONOS);
+    const j = texto.lastIndexOf(FIM_DONOS);
+    if (i >= 0 && j > i) {
+      temBloco = true;
+      noBanco.clear();
+      for (const [, t, d] of texto.slice(i, j).matchAll(reBloco)) noBanco.set(t, d);
+    }
+    for (const [, t, d] of texto.matchAll(reIsolar)) noBanco.set(t, d);
+  }
+  if (!temBloco) return [];
   /** @type {string[]} */
   const erros = [];
-  const re = /app\.isolar_tabela\(\s*'(?:public\.)?([a-z0-9_]+)'\s*,\s*'([a-z0-9_]+)'\s*\)/g;
-  for (const nome of fs.readdirSync(pasta).filter((n) => /^\d{4}_.*\.sql$/.test(n)).sort()) {
-    const texto = fs.readFileSync(path.join(pasta, nome), 'utf8');
-    for (const achado of texto.matchAll(re)) {
-      const [, tabela, quem] = achado;
-      if (dono.get(tabela) !== quem) {
-        erros.push(`Isolamento: ${nome} isola ${tabela} pelo módulo ${quem}, mas o dono no manifesto é ` +
-          `${dono.get(tabela) || 'ninguém'}.`);
-      }
+  for (const [t, d] of esperado) {
+    if (noBanco.get(t) !== d) {
+      erros.push(`Isolamento: a tabela ${t} é do módulo ${d} no manifesto, mas no banco o dono é ` +
+        `${noBanco.get(t) || 'ninguém'}. Crie uma migração NOVA com ` +
+        `SELECT app.isolar_tabela('public.${t}', '${d}'); (não edite migração já aplicada).`);
     }
   }
   return erros;
@@ -225,6 +240,6 @@ if (require.main === module) {
 }
 
 module.exports = {
-  gerarCatalogoSql, gerarDonosSql, ultimoBlocoDasMigracoes, conferirCatalogo, conferirIsolarTabela,
+  gerarCatalogoSql, gerarDonosSql, ultimoBlocoDasMigracoes, conferirCatalogo, conferirDonos,
   INICIO, FIM, INICIO_DONOS, FIM_DONOS
 };

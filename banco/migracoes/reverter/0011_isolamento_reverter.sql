@@ -9,6 +9,20 @@
 -- =============================================================================
 SET search_path = '';
 
+-- Se a empresa deu estoque.fora_custo a outro cargo (fora de admin, engenheiro
+-- e pcm), a reversão apagaria essa escolha: só com confirmação explícita,
+-- na mesma transação e antes do resto: SET LOCAL app.reverter_apaga_dados = 'sim';
+DO $$
+BEGIN
+  IF to_regclass('public.cargo_permissoes') IS NOT NULL
+     AND EXISTS (SELECT 1 FROM public.cargo_permissoes
+                 WHERE permissao_id = 'estoque.fora_custo'
+                   AND cargo_codigo NOT IN ('admin', 'engenheiro', 'pcm'))
+     AND coalesce(current_setting('app.reverter_apaga_dados', true), '') <> 'sim' THEN
+    RAISE EXCEPTION 'Reverter a 0011 apagaria estoque.fora_custo de cargos que a empresa escolheu. Confirme com app.reverter_apaga_dados = sim.';
+  END IF;
+END $$;
+
 DO $$
 DECLARE
   r record;

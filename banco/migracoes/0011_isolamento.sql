@@ -23,8 +23,9 @@
 --        diesel_*                gravação  → diesel.gerenciar
 --        preventiva_*            gravação  → preventivas.gerenciar
 --        notas_fora_do_custo     gravação  → estoque.fora_custo (nova)
---        admin_auditoria         ler/gravar → admin.ver
---        configuracoes_sistema   alterar   → admin.ver
+--        admin_auditoria         ler       → admin.ver
+--        admin_auditoria         gravar    → admin.modo_deus
+--        configuracoes_sistema   alterar   → admin.modo_deus
 --   3. Portal QR: lancar_horimetro (sem login) recusa com MODULO_DESLIGADO
 --      quando a Frota está desligada na empresa da máquina.
 --      app.modulo_ativo_na(empresa, modulo) é auxiliar interna, sem grant.
@@ -71,6 +72,7 @@ REVOKE ALL ON FUNCTION app.modulo_ativo_na(uuid, text) FROM PUBLIC, anon, authen
 -- 2. app.isolar_tabela(tabela, dono): põe (ou refaz) a política RESTRITIVA
 --    "isolamento" numa tabela com empresa_id. Dono 'nucleo' filtra só a
 --    empresa; dono módulo filtra a empresa e exige o módulo ligado.
+--    Vale também para o anon (sem sessão, empresa_atual é nula: não vê nada).
 --    Interna, sem grant: roda só em migração (como app.auditar_tabela).
 --    Migração de módulo novo chama: SELECT app.isolar_tabela('public.<tabela>', '<modulo>');
 --    (SELECT ...) faz a função rodar uma vez por consulta, não por linha.
@@ -102,7 +104,7 @@ BEGIN
   EXECUTE format('ALTER TABLE %s ENABLE ROW LEVEL SECURITY', v_rel);
   EXECUTE format('DROP POLICY IF EXISTS isolamento ON %s', v_rel);
   EXECUTE format(
-    'CREATE POLICY isolamento ON %s AS RESTRICTIVE FOR ALL TO authenticated USING (%s) WITH CHECK (%s)',
+    'CREATE POLICY isolamento ON %s AS RESTRICTIVE FOR ALL TO anon, authenticated USING (%s) WITH CHECK (%s)',
     v_rel, v_expr, v_expr);
 END
 $function$;
@@ -255,12 +257,12 @@ DROP POLICY IF EXISTS admaud_inserir ON public.admin_auditoria;
 CREATE POLICY admaud_ver ON public.admin_auditoria AS PERMISSIVE FOR SELECT TO authenticated
   USING ((SELECT app.pode('admin.ver')));
 CREATE POLICY admaud_inserir ON public.admin_auditoria AS PERMISSIVE FOR INSERT TO authenticated
-  WITH CHECK ((SELECT app.pode('admin.ver')));
+  WITH CHECK ((SELECT app.pode('admin.modo_deus')));
 
 DROP POLICY IF EXISTS cfg_upd_admin ON public.configuracoes_sistema;
 DROP POLICY IF EXISTS cfg_alterar ON public.configuracoes_sistema;
 CREATE POLICY cfg_alterar ON public.configuracoes_sistema AS PERMISSIVE FOR UPDATE TO authenticated
-  USING ((SELECT app.pode('admin.ver'))) WITH CHECK ((SELECT app.pode('admin.ver')));
+  USING ((SELECT app.pode('admin.modo_deus'))) WITH CHECK ((SELECT app.pode('admin.modo_deus')));
 
 -- ---------------------------------------------------------------------------
 -- 6. Portal QR: leitura sem login só com a Frota ligada na empresa da máquina.

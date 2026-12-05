@@ -9,7 +9,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { carregarPlataforma } = require('../scripts/carregar-sandbox');
 const {
-  gerarCatalogoSql, gerarDonosSql, conferirCatalogo, conferirIsolarTabela, ultimoBlocoDasMigracoes,
+  gerarCatalogoSql, gerarDonosSql, conferirCatalogo, conferirDonos, ultimoBlocoDasMigracoes,
   INICIO_DONOS, FIM_DONOS
 } = require('../scripts/gerar-catalogo-sql');
 
@@ -50,26 +50,49 @@ test('fase 5: o dono de cada tabela sai de manifesto.tabelas e a última migraç
   assert.match(a, /\('equipamentos', 'nucleo'\)/);
 });
 
-test('fase 5: tabela nova num manifesto exige um bloco de donos novo', () => {
-  const { Plataforma } = carregarPlataforma(raiz);
-  const lista = Plataforma.modulos.lista().map((m) => Object.assign({}, m));
-  const diesel = lista.find((m) => m.id === 'diesel');
-  diesel.tabelas = [...diesel.tabelas, 'diesel_novidade'];
-  const novo = gerarDonosSql(lista);
-  assert.notEqual(novo, /** @type {any} */ (ultimoBlocoDasMigracoes(raiz, INICIO_DONOS, FIM_DONOS)).bloco);
-  assert.match(novo, /\('diesel_novidade', 'diesel'\)/);
+/**
+ * Pasta temporária com migrações falsas.
+ * @param {Record<string, string>} arquivos
+ */
+function migracoesFalsas(arquivos) {
+  const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'donos-'));
+  fs.mkdirSync(path.join(tmp, 'banco', 'migracoes'), { recursive: true });
+  for (const [nome, texto] of Object.entries(arquivos)) {
+    fs.writeFileSync(path.join(tmp, 'banco', 'migracoes', nome), texto);
+  }
+  return tmp;
+}
+
+test('fase 5: tabela nova entra por app.isolar_tabela numa migração posterior', () => {
+  const base = [{ id: 'os', tabelas: ['ordens_servico'] }, { id: 'diesel', tabelas: ['diesel_tanques'] }];
+  const bloco = gerarDonosSql(base);
+  const comNova = [{ id: 'os', tabelas: ['ordens_servico'] }, { id: 'diesel', tabelas: ['diesel_tanques', 'diesel_novidade'] }];
+
+  const semChamada = migracoesFalsas({ '0011_x.sql': bloco });
+  const erros = conferirDonos(semChamada, comNova);
+  assert.equal(erros.length, 1);
+  assert.match(erros[0], /diesel_novidade/);
+  assert.match(erros[0], /migração NOVA/);
+
+  const comChamada = migracoesFalsas({
+    '0011_x.sql': bloco,
+    '0012_y.sql': "SELECT app.isolar_tabela('public.diesel_novidade', 'diesel');\n"
+  });
+  assert.deepEqual(conferirDonos(comChamada, comNova), []);
+
+  const donoErrado = migracoesFalsas({
+    '0011_x.sql': bloco,
+    '0012_y.sql': "SELECT app.isolar_tabela('public.diesel_tanques', 'os');\n"
+  });
+  const e2 = conferirDonos(donoErrado, base);
+  assert.equal(e2.length, 1);
+  assert.match(e2[0], /diesel_tanques é do módulo diesel/);
+
+  for (const d of [semChamada, comChamada, donoErrado]) fs.rmSync(d, { recursive: true, force: true });
 });
 
-test('fase 5: app.isolar_tabela com dono diferente do manifesto é recusado', () => {
-  const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'isolar-'));
-  fs.mkdirSync(path.join(tmp, 'banco', 'migracoes'), { recursive: true });
-  fs.writeFileSync(path.join(tmp, 'banco', 'migracoes', '0099_x.sql'),
-    "SELECT app.isolar_tabela('public.diesel_tanques', 'os');\nSELECT app.isolar_tabela('public.ordens_servico', 'os');\n");
-  const manifestos = [{ id: 'os', tabelas: ['ordens_servico'] }, { id: 'diesel', tabelas: ['diesel_tanques'] }];
-  const erros = conferirIsolarTabela(tmp, manifestos);
-  assert.equal(erros.length, 1);
-  assert.match(erros[0], /diesel_tanques pelo módulo os/);
-  fs.rmSync(tmp, { recursive: true, force: true });
+test('fase 5: sem tabela nenhuma o bloco de donos é recusado', () => {
+  assert.throws(() => gerarDonosSql([{ id: 'x', tabelas: [] }]), /nenhum manifesto/);
 });
 
 test('texto com aspas vira literal SQL seguro', () => {

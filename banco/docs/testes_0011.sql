@@ -7,7 +7,7 @@
 -- etapa 3e.
 --
 -- 1. Toda tabela public com empresa_id tem a política RESTRITIVA
---    "isolamento", para authenticated, em todos os comandos, com a mesma
+--    "isolamento", para anon e authenticated, em todos os comandos, com a mesma
 --    condição na leitura e na gravação, filtrando app.empresa_atual() e,
 --    quando cita módulo, um módulo que existe. Donos conferidos por amostra.
 -- 2. Nenhuma política testa nome de cargo (app.tem_cargo).
@@ -16,7 +16,7 @@
 -- 4. estoque.fora_custo no catálogo (pontual: matriz dos manifestos e pares
 --    da empresa 1, e paridade perfil a perfil com a regra antiga por nome
 --    de cargo).
--- 5. Perfil a perfil: nenhuma tabela mostra linha de outra empresa, e tabela
+-- 5. Um perfil por empresa: nenhuma tabela mostra linha de outra empresa, e tabela
 --    de módulo desligado não mostra nada.
 -- =============================================================================
 
@@ -49,7 +49,7 @@ BEGIN
       AND EXISTS (
         SELECT 1 FROM pg_policies p
         WHERE p.schemaname = 'public' AND p.tablename = c.relname AND p.policyname = 'isolamento'
-          AND p.permissive = 'RESTRICTIVE' AND p.cmd = 'ALL' AND p.roles = ARRAY['authenticated']::name[]
+          AND p.permissive = 'RESTRICTIVE' AND p.cmd = 'ALL' AND p.roles @> ARRAY['anon', 'authenticated']::name[]
           AND p.qual = p.with_check
           AND p.qual LIKE '%empresa_id = ( SELECT app.empresa_atual()%'
       )
@@ -83,6 +83,17 @@ BEGIN
       RAISE EXCEPTION 'isolamento de % devia exigir o módulo % e exige %', r.tabela, r.modulo, v_mod;
     END IF;
   END LOOP;
+
+  SELECT string_agg(c.relname, ', ' ORDER BY c.relname) INTO v_faltou
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+    AND EXISTS (SELECT 1 FROM pg_attribute a
+                WHERE a.attrelid = c.oid AND a.attname = 'empresa_id' AND NOT a.attisdropped)
+    AND has_any_column_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE');
+  IF v_faltou IS NOT NULL THEN
+    RAISE EXCEPTION 'anon tem privilégio em tabela com empresa_id: %', v_faltou;
+  END IF;
 
   -- 2. Sem teste por nome de cargo em política nenhuma.
   SELECT string_agg(schemaname || '.' || tablename || '.' || policyname, ', ') INTO v_faltou
@@ -272,7 +283,8 @@ BEGIN
         ('diesel.gerenciar', ARRAY['pcm', 'engenheiro', 'admin']),
         ('preventivas.gerenciar', ARRAY['pcm', 'engenheiro', 'admin']),
         ('estoque.fora_custo', ARRAY['admin', 'engenheiro', 'pcm']),
-        ('admin.ver', ARRAY['admin'])
+        ('admin.ver', ARRAY['admin']),
+        ('admin.modo_deus', ARRAY['admin'])
       ) AS v(permissao, cargos)
     LOOP
       v_antes := app.tem_cargo(VARIADIC t.cargos);
@@ -287,11 +299,13 @@ BEGIN
   RAISE NOTICE 'testes_0011: paridade cargo × permissão conferida em % perfis', v_n;
   -- pontual:fim
 
-  -- 5. Perfil a perfil: só a própria empresa e só módulo ligado.
+  -- 5. Um perfil por empresa (a política só depende da empresa e do
+  --    módulo, não do cargo): só a própria empresa e só módulo ligado.
   v_n := 0;
   FOR r IN
-    SELECT p.auth_user_id, p.empresa_id FROM public.perfis_usuarios p
+    SELECT DISTINCT ON (p.empresa_id) p.auth_user_id, p.empresa_id FROM public.perfis_usuarios p
     WHERE coalesce(p.ativo, true) AND p.auth_user_id IS NOT NULL AND p.empresa_id IS NOT NULL
+    ORDER BY p.empresa_id, p.auth_user_id
   LOOP
     v_n := v_n + 1;
     PERFORM set_config('request.jwt.claim.sub', r.auth_user_id::text, true);
