@@ -218,7 +218,35 @@ END $$;
 DROP TABLE IF EXISTS pg_temp.donos_tabelas;
 
 -- ---------------------------------------------------------------------------
--- 5. Permissão no lugar do nome do cargo. A leitura continua como estava
+-- 5. Antes de trocar cargo por permissão: a troca não pode ampliar acesso.
+--    Se a empresa deu uma destas permissões a cargo fora da regra antiga,
+--    a migração para (tire o par ou confirme com o Lucca antes).
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE
+  v_amplia text;
+BEGIN
+  SELECT string_agg(DISTINCT cp.empresa_id || ':' || cp.cargo_codigo || ':' || cp.permissao_id, ', ') INTO v_amplia
+  FROM public.cargo_permissoes cp
+  JOIN (VALUES
+    ('diesel.gerenciar', ARRAY['pcm', 'engenheiro', 'admin']),
+    ('preventivas.gerenciar', ARRAY['pcm', 'engenheiro', 'admin']),
+    ('admin.ver', ARRAY['admin']),
+    ('admin.modo_deus', ARRAY['admin'])
+  ) AS r(permissao, cargos) ON r.permissao = cp.permissao_id
+  WHERE NOT (cp.cargo_codigo = ANY (r.cargos));
+  IF v_amplia IS NULL THEN
+    SELECT string_agg(c.empresa_id || ':' || c.codigo || ':todas_permissoes', ', ') INTO v_amplia
+    FROM public.cargos c
+    WHERE c.todas_permissoes AND c.codigo <> 'admin';
+  END IF;
+  IF v_amplia IS NOT NULL THEN
+    RAISE EXCEPTION 'A 0011 ampliaria acesso (empresa:cargo:permissão): %. Tire o par ou confirme antes de aplicar.', v_amplia;
+  END IF;
+END $$;
+
+-- ---------------------------------------------------------------------------
+-- 6. Permissão no lugar do nome do cargo. A leitura continua como estava
 --    (perfil ativo), agora com a empresa e o módulo pela política acima.
 -- ---------------------------------------------------------------------------
 DO $$
@@ -265,7 +293,7 @@ CREATE POLICY cfg_alterar ON public.configuracoes_sistema AS PERMISSIVE FOR UPDA
   USING ((SELECT app.pode('admin.modo_deus'))) WITH CHECK ((SELECT app.pode('admin.modo_deus')));
 
 -- ---------------------------------------------------------------------------
--- 6. Portal QR: leitura sem login só com a Frota ligada na empresa da máquina.
+-- 7. Portal QR: leitura sem login só com a Frota ligada na empresa da máquina.
 --    Texto da 0003 com a checagem do módulo logo depois de achar a máquina.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.lancar_horimetro(
@@ -332,7 +360,7 @@ REVOKE ALL ON FUNCTION public.lancar_horimetro(uuid, numeric, text, timestamptz,
 GRANT EXECUTE ON FUNCTION public.lancar_horimetro(uuid, numeric, text, timestamptz, uuid) TO anon, authenticated;
 
 -- ---------------------------------------------------------------------------
--- 7. Catálogo gerado pelos manifestos.
+-- 8. Catálogo gerado pelos manifestos.
 -- ---------------------------------------------------------------------------
 -- <<catalogo-gerado>>
 -- Gerado por scripts/gerar-catalogo-sql.js a partir dos manifestos. Não edite à mão.

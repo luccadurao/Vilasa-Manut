@@ -32,6 +32,7 @@ DECLARE
   v_antes boolean;
   v_agora boolean;
   v_ids text[];
+  v_viu boolean;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.migracoes_aplicadas WHERE arquivo = '0011_isolamento.sql') THEN
     RAISE EXCEPTION 'a 0011 não está registrada em migracoes_aplicadas';
@@ -90,7 +91,8 @@ BEGIN
   WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
     AND EXISTS (SELECT 1 FROM pg_attribute a
                 WHERE a.attrelid = c.oid AND a.attname = 'empresa_id' AND NOT a.attisdropped)
-    AND has_any_column_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE');
+    AND (has_any_column_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE')
+         OR has_table_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER'));
   IF v_faltou IS NOT NULL THEN
     RAISE EXCEPTION 'anon tem privilégio em tabela com empresa_id: %', v_faltou;
   END IF;
@@ -301,13 +303,23 @@ BEGIN
 
   -- 5. Um perfil por empresa (a política só depende da empresa e do
   --    módulo, não do cargo): só a própria empresa e só módulo ligado.
+  --    O perfil escolhido é o de mais acesso (cargo com todas as permissões,
+  --    depois quem vê todos os locais), para a conferência ver linhas.
   v_n := 0;
   FOR r IN
     SELECT DISTINCT ON (p.empresa_id) p.auth_user_id, p.empresa_id FROM public.perfis_usuarios p
     WHERE coalesce(p.ativo, true) AND p.auth_user_id IS NOT NULL AND p.empresa_id IS NOT NULL
-    ORDER BY p.empresa_id, p.auth_user_id
+    ORDER BY p.empresa_id,
+      EXISTS (SELECT 1 FROM public.cargos c
+              WHERE c.empresa_id = p.empresa_id AND c.todas_permissoes AND coalesce(c.ativo, true)
+                AND c.codigo IN (SELECT lower(btrim(x)) FROM jsonb_array_elements_text(coalesce(p.cargos_lista, '[]'::jsonb)) x)) DESC,
+      EXISTS (SELECT 1 FROM public.cargo_permissoes cp
+              WHERE cp.empresa_id = p.empresa_id AND cp.permissao_id = 'nucleo.todos_locais'
+                AND cp.cargo_codigo IN (SELECT lower(btrim(x)) FROM jsonb_array_elements_text(coalesce(p.cargos_lista, '[]'::jsonb)) x)) DESC,
+      p.auth_user_id
   LOOP
     v_n := v_n + 1;
+    v_viu := false;
     PERFORM set_config('request.jwt.claim.sub', r.auth_user_id::text, true);
     PERFORM set_config('role', 'authenticated', true);
     FOR t IN
@@ -333,6 +345,9 @@ BEGIN
       IF v_tem THEN
         RAISE EXCEPTION 'perfil % leu linha de outra empresa em %', r.auth_user_id, t.tablename;
       END IF;
+      IF t.modulo IS NOT NULL AND NOT v_viu THEN
+        EXECUTE format('SELECT EXISTS (SELECT 1 FROM public.%I)', t.tablename) INTO v_viu;
+      END IF;
       IF t.modulo IS NOT NULL AND NOT app.modulo_ativo(t.modulo) THEN
         EXECUTE format('SELECT EXISTS (SELECT 1 FROM public.%I)', t.tablename) INTO v_tem;
         IF v_tem THEN
@@ -341,6 +356,9 @@ BEGIN
       END IF;
     END LOOP;
     PERFORM set_config('role', 'none', true);
+    IF NOT v_viu THEN
+      RAISE NOTICE 'testes_0011: o perfil da empresa % não viu linha em tabela de módulo; a conferência dela provou pouco', r.empresa_id;
+    END IF;
   END LOOP;
   PERFORM set_config('request.jwt.claim.sub', '', true);
   IF v_n = 0 THEN

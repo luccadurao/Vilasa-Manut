@@ -68,7 +68,11 @@ test('fase 5: tabela nova entra por app.isolar_tabela numa migração posterior'
   const bloco = gerarDonosSql(base);
   const comNova = [{ id: 'os', tabelas: ['ordens_servico'] }, { id: 'diesel', tabelas: ['diesel_tanques', 'diesel_novidade'] }];
 
-  const semChamada = migracoesFalsas({ '0011_x.sql': bloco });
+  // Chamada só num comentário não conta.
+  const semChamada = migracoesFalsas({
+    '0011_x.sql': bloco,
+    '0012_y.sql': "-- exemplo: SELECT app.isolar_tabela('public.diesel_novidade', 'diesel');\n"
+  });
   const erros = conferirDonos(semChamada, comNova);
   assert.equal(erros.length, 1);
   assert.match(erros[0], /diesel_novidade/);

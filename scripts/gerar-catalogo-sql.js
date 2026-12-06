@@ -200,7 +200,8 @@ function conferirDonos(raiz, manifestos) {
   const reBloco = /\(\s*'([a-z0-9_]+)'\s*,\s*'([a-z0-9_]+)'\s*\)/g;
   const reIsolar = /app\.isolar_tabela\(\s*'(?:public\.)?([a-z0-9_]+)'\s*,\s*'([a-z0-9_]+)'\s*\)/g;
   for (const nome of arquivos) {
-    const texto = fs.readFileSync(path.join(pasta, nome), 'utf8');
+    // Linha de comentário não conta (exemplo de uso na documentação).
+    const texto = fs.readFileSync(path.join(pasta, nome), 'utf8').replace(/^\s*--(?! <<).*$/gm, '');
     const i = texto.lastIndexOf(INICIO_DONOS);
     const j = texto.lastIndexOf(FIM_DONOS);
     if (i >= 0 && j > i) {
