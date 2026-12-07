@@ -221,11 +221,16 @@ DROP TABLE IF EXISTS pg_temp.donos_tabelas;
 -- 5. Antes de trocar cargo por permissão: a troca não pode ampliar acesso.
 --    Se a empresa deu uma destas permissões a cargo fora da regra antiga,
 --    a migração para (tire o par ou confirme com o Lucca antes).
+--    Só na primeira aplicação: depois dela, os cargos são configuráveis e a
+--    reaplicação não pode parar por isso.
 -- ---------------------------------------------------------------------------
 DO $$
 DECLARE
   v_amplia text;
 BEGIN
+  IF EXISTS (SELECT 1 FROM public.migracoes_aplicadas WHERE arquivo = '0011_isolamento.sql') THEN
+    RETURN;
+  END IF;
   SELECT string_agg(DISTINCT cp.empresa_id || ':' || cp.cargo_codigo || ':' || cp.permissao_id, ', ') INTO v_amplia
   FROM public.cargo_permissoes cp
   JOIN (VALUES
