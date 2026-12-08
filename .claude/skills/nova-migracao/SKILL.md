@@ -23,6 +23,8 @@ para copiar o estilo (cabeçalho, blocos `DO $$`, registro no fim).
    - tabela de negócio: `empresa_id uuid not null default app.empresa_atual()
      references public.empresas(id)`, índice em `empresa_id`, RLS ligado,
      policy por empresa usando `(select app.empresa_atual())`, sem grant a `anon`;
+     e `SELECT app.isolar_tabela('public.<tabela>', '<modulo dono>')` (política
+     restritiva de empresa + módulo; o dono é o de `manifesto.tabelas`);
    - função `SECURITY DEFINER`: `SET search_path = ''`, nomes com schema,
      `PERFORM app.exigir('<modulo>.<acao>');` no início, `REVOKE ALL ... FROM
      PUBLIC, anon` e `GRANT EXECUTE ... TO authenticated`.

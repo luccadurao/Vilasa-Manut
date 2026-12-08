@@ -102,6 +102,12 @@ já existe), comentários, mensagens de commit, títulos e textos de PR, telas.
    - reversão em `reverter/NNNN_assunto_reverter.sql`;
    - teste em `banco/docs/testes_NNNN.sql` (só `SELECT` e asserts, `RAISE` se divergir);
    - toda tabela de negócio tem `empresa_id`, RLS ligado e nenhum grant para `anon`;
+   - toda tabela com `empresa_id` recebe a política restritiva `isolamento`
+     (só a empresa da sessão e só com o módulo dono ligado): na migração,
+     `SELECT app.isolar_tabela('public.<tabela>', '<modulo dono>')`, com o dono
+     igual a `manifesto.tabelas` (o validador confere; o teste da 0011 recusa
+     tabela sem a política). Permissão de gravação vai em política própria
+     com `app.pode('<modulo>.<acao>')`, nunca `app.tem_cargo`;
    - catálogo de módulos e permissões só pelo bloco de
      `node scripts/gerar-catalogo-sql.js` (o validador confere o último bloco);
      o cargo com tudo é `cargos.todas_permissoes`, nunca o nome `admin` no código;
@@ -112,7 +118,8 @@ já existe), comentários, mensagens de commit, títulos e textos de PR, telas.
      auxiliares das políticas, que só respondem sim/não ou o id da sessão
      (`app.empresa_atual`, `app.perfil_atual`, `app.cargos`, `app.pode`,
      `app.modulo_ativo`, `app.pode_anexo`), e as internas sem grant ao app
-     (`app.proximo_numero`, `app.notificar`).
+     (`app.proximo_numero`, `app.notificar`, `app.modulo_ativo_na`,
+     `app.isolar_tabela`).
      Anexo de módulo exige `nucleo.anexos.*` e `<modulo>.ver` (`app.pode_anexo`):
      módulo que consome `nucleo.anexos` declara `<id>.ver`.
 5. **Permissões vêm do manifesto.** Não teste cargo pelo nome no código

@@ -64,6 +64,9 @@ módulo que depende de outro.
    nova. O validador recusa se o último bloco não bater com os manifestos.
    Ponha a matriz atual também no `testes_NNNN.sql` da migração, entre
    `-- <<matriz-traduzida>>` e `-- <<fim-matriz-traduzida>>`.
+   Cada tabela nova com `empresa_id` ganha a política `isolamento` na mesma
+   migração: `SELECT app.isolar_tabela('public.<tabela>', '<id>')`. Assim
+   os dados somem quando a empresa desliga o módulo e voltam ao religar.
 6. Testes em `test/`: o manifesto valida, o resolver aceita e recusa conforme
    as dependências, e cada cargo vê o que deve (siga `test/paridade.test.js`).
 7. Suba `nucleo/versao.js`.
