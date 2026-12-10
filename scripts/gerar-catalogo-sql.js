@@ -8,7 +8,15 @@
 //   node scripts/gerar-catalogo-sql.js --donos    imprime o bloco de donos das tabelas (só
 //                                                 para refazer tudo; tabela nova usa
 //                                                 app.isolar_tabela numa migração nova)
+//   node scripts/gerar-catalogo-sql.js --checksums NNNN
+//                                                 imprime o bloco de assinaturas (md5 do
+//                                                 conteúdo) das migrações antes da NNNN
 //   node scripts/gerar-catalogo-sql.js --conferir confere os últimos blocos das migrações
+//
+// Toda migração a partir da 0012 traz o bloco de assinaturas das anteriores,
+// entre "-- <<checksums>>" e "-- <<fim-checksums>>". No banco, ele grava a
+// assinatura de cada uma e para se alguma mudou depois de aplicada; aqui, o
+// validador confere cada bloco com os arquivos (migração aplicada não muda).
 //
 // Mudou permissão, cargo padrão, nome, categoria, versão ou dependência de um
 // módulo? Gere o bloco e cole numa migração NOVA, entre as linhas
@@ -16,6 +24,7 @@
 // que o último bloco das migrações é igual ao que os manifestos geram.
 // ============================================================================
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { carregarPlataforma } = require('./carregar-sandbox');
@@ -24,6 +33,21 @@ const INICIO = '-- <<catalogo-gerado>>';
 const FIM = '-- <<fim-catalogo-gerado>>';
 const INICIO_DONOS = '-- <<donos-tabelas>>';
 const FIM_DONOS = '-- <<fim-donos-tabelas>>';
+const INICIO_CHECKSUMS = '-- <<checksums>>';
+const FIM_CHECKSUMS = '-- <<fim-checksums>>';
+/** A partir desta migração, todas trazem o bloco de assinaturas. */
+const PRIMEIRA_COM_CHECKSUMS = '0012';
+
+/**
+ * Versão do catálogo: só major.minor (o último número é correção só de tela,
+ * que não exige migração).
+ * @param {unknown} versao
+ * @returns {string}
+ */
+function versaoDoCatalogo(versao) {
+  const m = /^(\d+)\.(\d+)\.\d+$/.exec(String(versao || '').trim());
+  return m ? `${m[1]}.${m[2]}.0` : String(versao || '');
+}
 
 /**
  * @param {unknown} v
@@ -49,7 +73,7 @@ function gerarCatalogoSql(manifestos) {
   const linhasModulos = mods.map((m) => {
     const depende = Object.keys(m.depende || {}).sort();
     return `  (${lit(m.id)}, ${lit(m.nome)}, ${lit(m.categoria)}, ${m.obrigatorio === true ? 'true' : 'false'}, ` +
-      `${arrayTexto(depende)}, ${lit(m.versao)}, ${lit(m.estagio)})`;
+      `${arrayTexto(depende)}, ${lit(versaoDoCatalogo(m.versao))}, ${lit(m.estagio)})`;
   });
 
   /** @type {Array<[string, string, string]>} */
@@ -137,6 +161,102 @@ function gerarDonosSql(manifestos) {
 }
 
 /**
+ * Arquivos de migração em ordem de número.
+ * @param {string} raiz
+ * @returns {string[]}
+ */
+function arquivosDeMigracao(raiz) {
+  return fs.readdirSync(path.join(raiz, 'banco', 'migracoes')).filter((n) => /^\d{4}_.*\.sql$/.test(n)).sort();
+}
+
+/**
+ * md5 do conteúdo do arquivo (bytes como estão no repositório).
+ * @param {string} raiz
+ * @param {string} nome
+ * @returns {string}
+ */
+function md5DaMigracao(raiz, nome) {
+  return crypto.createHash('md5').update(fs.readFileSync(path.join(raiz, 'banco', 'migracoes', nome))).digest('hex');
+}
+
+/**
+ * Bloco de assinaturas das migrações antes de `numero`. No banco, para cada
+ * uma: grava o md5 do conteúdo no lugar do antigo md5 do nome; registra a
+ * 0000 e a 0001, que nunca foram registradas; e para se a assinatura gravada
+ * for de conteúdo e diferente (migração editada depois de aplicada) ou se uma
+ * migração do meio não estiver registrada.
+ * @param {string} raiz
+ * @param {string} numero quatro dígitos da migração que recebe o bloco
+ * @returns {string}
+ */
+function gerarChecksumsSql(raiz, numero) {
+  const anteriores = arquivosDeMigracao(raiz).filter((n) => n.slice(0, 4) < numero);
+  if (!anteriores.length) throw new Error(`gerarChecksumsSql: nenhuma migração antes da ${numero}.`);
+  return [
+    INICIO_CHECKSUMS,
+    '-- Gerado por scripts/gerar-catalogo-sql.js --checksums. Não edite à mão.',
+    '-- Assinatura (md5 do conteúdo) de cada migração anterior a esta.',
+    'DO $checksums$',
+    'DECLARE',
+    '  r record;',
+    '  v_atual text;',
+    'BEGIN',
+    '  FOR r IN SELECT * FROM (VALUES',
+    anteriores.map((n) => `    (${lit(n)}, ${lit(md5DaMigracao(raiz, n))})`).join(',\n'),
+    '  ) AS v(arquivo, md5) LOOP',
+    '    SELECT ma.checksum INTO v_atual FROM public.migracoes_aplicadas ma WHERE ma.arquivo = r.arquivo LIMIT 1;',
+    '    IF NOT FOUND THEN',
+    "      IF left(r.arquivo, 5) IN ('0000_', '0001_') THEN",
+    '        INSERT INTO public.migracoes_aplicadas (escopo, modulo_id, arquivo, checksum, aplicado_por)',
+    "        VALUES ('plataforma', NULL, r.arquivo, r.md5, 'registro retroativo')",
+    '        ON CONFLICT (escopo, arquivo) DO NOTHING;',
+    '      ELSE',
+    "        RAISE EXCEPTION 'A migração % não está registrada em migracoes_aplicadas: aplique as migrações em ordem.', r.arquivo;",
+    '      END IF;',
+    '    ELSIF v_atual IS NULL OR v_atual = md5(r.arquivo) THEN',
+    '      UPDATE public.migracoes_aplicadas SET checksum = r.md5 WHERE arquivo = r.arquivo;',
+    '    ELSIF v_atual <> r.md5 THEN',
+    "      RAISE EXCEPTION 'A migração % mudou depois de aplicada (assinatura no banco %, no arquivo %). Correção é migração nova, nunca editar a aplicada.',",
+    '        r.arquivo, v_atual, r.md5;',
+    '    END IF;',
+    '  END LOOP;',
+    'END',
+    '$checksums$;',
+    FIM_CHECKSUMS
+  ].join('\n');
+}
+
+/**
+ * Cada migração a partir da 0012 tem o bloco de assinaturas, e ele bate com
+ * os arquivos anteriores. Arquivo antigo editado quebra o bloco de todas as
+ * migrações seguintes.
+ * @param {string} raiz
+ * @returns {string[]}
+ */
+function conferirChecksums(raiz) {
+  /** @type {string[]} */
+  const erros = [];
+  for (const nome of arquivosDeMigracao(raiz)) {
+    const numero = nome.slice(0, 4);
+    if (numero < PRIMEIRA_COM_CHECKSUMS) continue;
+    const texto = fs.readFileSync(path.join(raiz, 'banco', 'migracoes', nome), 'utf8').replace(/\r\n/g, '\n');
+    const i = texto.indexOf(INICIO_CHECKSUMS);
+    const j = texto.indexOf(FIM_CHECKSUMS);
+    if (i < 0 || j < i) {
+      erros.push(`Assinaturas: ${nome} não tem o bloco ${INICIO_CHECKSUMS} ` +
+        `(rode node scripts/gerar-catalogo-sql.js --checksums ${numero}).`);
+      continue;
+    }
+    if (texto.slice(i, j + FIM_CHECKSUMS.length) !== gerarChecksumsSql(raiz, numero)) {
+      erros.push(`Assinaturas: o bloco de ${nome} não bate com as migrações anteriores. ` +
+        'Migração já aplicada não pode mudar; se a migração é nova e ainda não foi aplicada, ' +
+        `gere o bloco de novo (node scripts/gerar-catalogo-sql.js --checksums ${numero}).`);
+    }
+  }
+  return erros;
+}
+
+/**
  * Último bloco gerado nas migrações, em ordem de número.
  * @param {string} raiz
  * @param {string} [inicio]
@@ -173,6 +293,7 @@ function conferirCatalogo(raiz) {
       'Rode node scripts/gerar-catalogo-sql.js e cole o resultado numa migração nova.');
   }
   erros.push(...conferirDonos(raiz, Plataforma.modulos.lista()));
+  erros.push(...conferirChecksums(raiz));
   return erros;
 }
 
@@ -231,6 +352,13 @@ if (require.main === module) {
     for (const e of erros) console.error(e);
     if (erros.length) process.exit(1);
     console.log('Catálogo ok.');
+  } else if (process.argv.includes('--checksums')) {
+    const numero = process.argv[process.argv.indexOf('--checksums') + 1] || '';
+    if (!/^\d{4}$/.test(numero)) {
+      console.error('Use: node scripts/gerar-catalogo-sql.js --checksums NNNN (número da migração nova)');
+      process.exit(1);
+    }
+    process.stdout.write(gerarChecksumsSql(raiz, numero) + '\n');
   } else if (process.argv.includes('--donos')) {
     const { Plataforma } = carregarPlataforma(raiz);
     process.stdout.write(gerarDonosSql(Plataforma.modulos.lista()) + '\n');
@@ -241,6 +369,7 @@ if (require.main === module) {
 }
 
 module.exports = {
-  gerarCatalogoSql, gerarDonosSql, ultimoBlocoDasMigracoes, conferirCatalogo, conferirDonos,
-  INICIO, FIM, INICIO_DONOS, FIM_DONOS
+  gerarCatalogoSql, gerarDonosSql, gerarChecksumsSql, ultimoBlocoDasMigracoes, conferirCatalogo, conferirDonos,
+  conferirChecksums, versaoDoCatalogo, md5DaMigracao,
+  INICIO, FIM, INICIO_DONOS, FIM_DONOS, INICIO_CHECKSUMS, FIM_CHECKSUMS, PRIMEIRA_COM_CHECKSUMS
 };
