@@ -85,6 +85,7 @@
       modulos: Array.isArray(origem.modulos) ? origem.modulos : null,
       permissoes: Array.isArray(origem.permissoes) ? origem.permissoes.map((/** @type {unknown} */ id) => String(id)) : null,
       versao_minima_app: versaoMinima,
+      operador_plataforma: origem.operador_plataforma === true,
       flags: copiarFlags(origem.flags),
       gerado_em: typeof origem.gerado_em === 'string' ? origem.gerado_em : new Date().toISOString()
     };
@@ -114,6 +115,7 @@
     if (Array.isArray(sessao.modulos)) usuario.modulos = sessao.modulos;
     if (Array.isArray(sessao.permissoes)) usuario.permissoes = sessao.permissoes;
     if (sessao.versao_minima_app) usuario.versao_minima_app = sessao.versao_minima_app;
+    usuario.operador_plataforma = sessao.operador_plataforma === true;
     return usuario;
   }
 
@@ -180,6 +182,16 @@
         if (typeof item === 'string') return item;
         return item && item.id ? String(item.id) : '';
       }).filter(Boolean);
+      // Versão de cada módulo no banco (0012): o resolvedor não carrega
+      // módulo do app mais novo que o banco.
+      /** @type {Record<string, string>} */
+      const versoesBanco = {};
+      for (const item of pessoa.modulos) {
+        if (item && typeof item === 'object' && item.id && typeof item.versao_banco === 'string' && item.versao_banco) {
+          versoesBanco[String(item.id)] = item.versao_banco;
+        }
+      }
+      if (Object.keys(versoesBanco).length) contrato.versoesBanco = versoesBanco;
     } else {
       contrato.todos = true;
     }

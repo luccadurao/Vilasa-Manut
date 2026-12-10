@@ -42,6 +42,11 @@ admin, endereço do site. Criar projeto Supabase tem custo mensal: diga isso.
    nunca para o repositório nem para o PR.
    O usuário entra só com usuário (matrícula ou nome) e senha: não há código de
    empresa na tela. A matrícula precisa ser única no banco do cliente.
+   (A) Cadastrar o operador da plataforma (o Lucca ou alguém da empresa dele,
+   nunca uma pessoa do cliente): criar o login dele no Auth do projeto, um
+   perfil em `perfis_usuarios` e a linha em `plataforma_usuarios` com o
+   `auth_user_id` e um `papel` (ex.: `operador`). É ele que vê a tela "Módulos" e liga ou desliga módulos
+   (`plataforma_definir_modulo`); o admin do cliente não liga módulo.
 5. Site: acrescentar o cliente em `AMBIENTES.producao` no `config.js` (endereço
    exato, URL e chave `anon` do projeto novo; nunca a `service_role`). Rode
    `node --test test/config-endereco.test.js`.

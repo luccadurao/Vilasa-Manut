@@ -88,7 +88,8 @@ const ROTULOS = [
   ['diesel', 'Diesel'],
   ['kpis', 'Indicadores (KPIs)'],
   ['admin', 'Administração'],
-  ['cadastros', 'Cadastros']
+  ['cadastros', 'Cadastros'],
+  ['modulos', 'Módulos']
 ];
 
 const BOTOES_RELATORIO = [

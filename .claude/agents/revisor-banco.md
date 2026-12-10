@@ -33,7 +33,12 @@ Confira, nesta ordem:
    qualificados por schema, e chama `app.exigir('<modulo>.<acao>')` antes de
    ler ou gravar. As únicas exceções aceitas, porque servem o portal sem login,
    são `resolver_login`, `meu_perfil`, `qr_equipamento` e `lancar_horimetro`.
-   Qualquer outra função executável por `anon` é problema alto.
+   Qualquer outra função executável por `anon` é problema alto. As RPCs
+   `plataforma_*` usam `app.exigir_operador()` no lugar de `exigir` (operador da
+   plataforma, não cargo da empresa); as auxiliares e internas aceitas estão na
+   regra 4 do `CLAUDE.md`.
+   Migração a partir da 0012 tem o bloco `-- <<checksums>>` gerado e, se for de
+   módulo, registra `escopo='modulo'` com `modulo_id`.
 7. **Permissões e módulos.** Permissão nova existe no manifesto do módulo
    (`modulos/<id>/manifesto.js`) e é semeada no catálogo (`permissoes`,
    `cargo_permissoes`) com `ON CONFLICT DO NOTHING`.

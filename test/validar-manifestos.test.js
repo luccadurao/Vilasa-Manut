@@ -45,3 +45,14 @@ test('o validador recusa ciclo, prefixo errado e script ausente', () => {
   assert.ok(erros.some((erro) => erro.includes('nao-existe.js')));
   assert.ok(erros.some((erro) => erro.includes('Ciclo')));
 });
+
+test('tela de operador da plataforma só no núcleo e sem permissão', () => {
+  const { Plataforma } = carregarPlataforma(raiz, { manifestos: false });
+  Plataforma.modulos.registrar({
+    id: 'x', nome: 'X', versao: '1.0.0', categoria: 'manutencao', estagio: 'estavel', obrigatorio: false,
+    depende: { nucleo: '^1.0.0' }, scripts: [], tabelas: [], permissoes: { 'x.ver': 'ver' },
+    telas: [{ id: 'x', rotulo: 'X', icone: 'fa-circle', ordem: 1, permissao: '', operador: true, abrir: 'abrir', titulo_relatorio: 'X' }]
+  });
+  const erros = validarRegistros(Plataforma.modulos.lista(), { raiz, existe: () => true });
+  assert.ok(erros.some((e) => e.includes('só o núcleo tem tela de operador')), erros.join('\n'));
+});

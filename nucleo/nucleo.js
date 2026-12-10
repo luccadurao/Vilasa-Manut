@@ -2,8 +2,8 @@
 // ============================================================================
 // NÚCLEO DA PLATAFORMA — montagem
 // Junta as partes (nucleo/base.js, resolver.js, permissoes.js, sessao.js,
-// telas.js, marca.js, carregador.js, termos.js, formatar.js, cadastros.js e
-// servicos.js), registra o manifesto do
+// telas.js, marca.js, carregador.js, termos.js, formatar.js, cadastros.js,
+// servicos.js e modulos.js), registra o manifesto do
 // núcleo e publica window.Plataforma. Carregue por último entre elas.
 // Nenhuma parte cita módulo de produto pelo nome: o núcleo só percorre o
 // que cada manifesto registrou.
@@ -25,7 +25,7 @@
   const SINAL_DE_CADA_PARTE = {
     base: 'registrar', resolver: 'resolver', permissoes: 'pode', sessao: 'lerSessao',
     telas: 'abrirTela', marca: 'urlCanonica', carregador: 'carregar', termos: 'lerTermo',
-    formatar: 'esc', cadastros: 'abrirCadastros', servicos: 'iniciarSininho'
+    formatar: 'esc', cadastros: 'abrirCadastros', servicos: 'iniciarSininho', modulos: 'abrirModulos'
   };
   for (const [parte, funcao] of Object.entries(SINAL_DE_CADA_PARTE)) {
     if (typeof N[funcao] !== 'function') {
@@ -86,8 +86,8 @@
   // Serviços do núcleo, para ctx.servico('nucleo.locais' | 'nucleo.ativos').
   implementacoes.set('nucleo', Object.freeze({
     iniciar: null, parar: null, relatorios: {}, qr: {}, funcoes: {},
-    // Telas do núcleo vêm das partes (nucleo/cadastros.js).
-    telas: Object.freeze({ abrirCadastros: N.abrirCadastros }),
+    // Telas do núcleo vêm das partes (nucleo/cadastros.js, nucleo/modulos.js).
+    telas: Object.freeze({ abrirCadastros: N.abrirCadastros, abrirModulos: N.abrirModulos }),
     servicos: Object.freeze({
       'nucleo.locais': () => (Array.isArray(root.cacheLocais) ? root.cacheLocais.slice() : []),
       'nucleo.ativos': () => (Array.isArray(root.cacheAtivos) ? root.cacheAtivos.slice() : []),
@@ -132,7 +132,8 @@
       'numeracoes', 'auditoria', 'anexos', 'notificacoes', 'notificacoes_lidas',
       'feriados', 'turnos'
     ],
-    rpcs: ['resolver_login', 'meu_perfil', 'qr_equipamento', 'rls_auto_enable', 'notificar', 'dia_util'],
+    rpcs: ['resolver_login', 'meu_perfil', 'qr_equipamento', 'rls_auto_enable', 'notificar', 'dia_util',
+      'plataforma_modulos', 'plataforma_definir_modulo'],
     fornece: {
       'nucleo.locais': 'Locais da empresa e o local ativo',
       'nucleo.ativos': 'Ativos (equipamentos) da empresa',
@@ -174,6 +175,17 @@
       permissao: 'nucleo.cadastros.ver',
       abrir: 'abrirCadastros',
       titulo_relatorio: 'Cadastros'
+    }, {
+      // Só o operador da plataforma (plataforma_usuarios), não um cargo da
+      // empresa: por isso operador: true e permissão vazia (nucleo/modulos.js).
+      id: 'modulos',
+      rotulo: 'Módulos',
+      icone: 'fa-puzzle-piece',
+      ordem: 96,
+      permissao: '',
+      operador: true,
+      abrir: 'abrirModulos',
+      titulo_relatorio: 'Módulos'
     }],
     extensoes: {}
   });

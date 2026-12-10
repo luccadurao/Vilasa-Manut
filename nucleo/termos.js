@@ -43,6 +43,8 @@
     'feriado.plural': 'Feriados',
     'turno': 'Turno',
     'turno.plural': 'Turnos',
+    'modulo': 'Módulo',
+    'modulo.plural': 'Módulos',
     'documento': 'CPF/CNPJ'
   };
 

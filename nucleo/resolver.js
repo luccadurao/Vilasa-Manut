@@ -69,6 +69,34 @@
   }
 
   /**
+   * Versão do app (manifesto) × versão do banco (modulos.versao_atual, vinda
+   * no meu_perfil). Combina com o mesmo número principal e com o app não mais
+   * novo que o banco em major.minor; o último número é correção só de tela.
+   * Banco sem versão (antes da 0012): combina.
+   * @param {string} id
+   * @param {string} nome
+   * @param {string} versaoApp
+   * @param {string | undefined} versaoBanco
+   * @returns {string} motivo do bloqueio, ou '' se combina
+   */
+  function motivoVersaoBanco(id, nome, versaoApp, versaoBanco) {
+    if (!versaoBanco) return '';
+    const app = lerSemver(versaoApp);
+    const banco = lerSemver(versaoBanco);
+    if (!app || !banco) return '';
+    const curta = (/** @type {[number, number, number]} */ v) => `${v[0]}.${v[1]}`;
+    const rotulo = nome || id;
+    if (app[0] !== banco[0]) {
+      return `O módulo ${rotulo} do app (${curta(app)}) não combina com o banco (${curta(banco)}): ` +
+        (app[0] > banco[0] ? 'falta aplicar a migração dele no banco.' : 'o app está desatualizado; recarregue a página.');
+    }
+    if (app[1] > banco[1]) {
+      return `O módulo ${rotulo} do app (${curta(app)}) é mais novo que o banco (${curta(banco)}): falta aplicar a migração.`;
+    }
+    return '';
+  }
+
+  /**
    * @param {import('./tipos.js').Manifesto} manifesto
    */
   function ordemDaTela(manifesto) {
@@ -99,11 +127,11 @@
   /**
    * @param {import('./tipos.js').ContratoModulos | string[] | null | undefined} contrato
    * @param {Map<string, import('./tipos.js').Manifesto>} porId
-   * @returns {{ ativos: string[], permissoes: string[] | null, todos: boolean }}
+   * @returns {{ ativos: string[], permissoes: string[] | null, todos: boolean, versoesBanco: Record<string, string> }}
    */
   function normalizarContrato(contrato, porId) {
     if (Array.isArray(contrato)) {
-      return { ativos: contrato.map((id) => String(id)), permissoes: null, todos: false };
+      return { ativos: contrato.map((id) => String(id)), permissoes: null, todos: false, versoesBanco: {} };
     }
     const origem = contrato && typeof contrato === 'object' ? contrato : {};
     const todos = origem.todos === true;
@@ -112,7 +140,14 @@
       ativos = [...porId.keys()].filter((id) => id !== 'nucleo');
     }
     const permissoes = Array.isArray(origem.permissoes) ? origem.permissoes.map((id) => String(id)) : null;
-    return { ativos, permissoes, todos };
+    /** @type {Record<string, string>} */
+    const versoesBanco = {};
+    if (origem.versoesBanco && typeof origem.versoesBanco === 'object') {
+      for (const [id, v] of Object.entries(origem.versoesBanco)) {
+        if (typeof v === 'string' && v) versoesBanco[id] = v;
+      }
+    }
+    return { ativos, permissoes, todos, versoesBanco };
   }
 
   /**
@@ -166,6 +201,16 @@
       jaBloqueado.add(id);
       bloqueados.push({ id, motivo });
       ativos.delete(id);
+    }
+
+    // Módulo do app mais novo que o banco não carrega (chamaria RPC ou
+    // coluna que o banco ainda não tem). Quem depende dele cai em seguida.
+    for (const id of [...ativos]) {
+      if (id === 'nucleo') continue;
+      const manifesto = porId.get(id);
+      if (!manifesto) continue;
+      const motivo = motivoVersaoBanco(id, manifesto.nome, manifesto.versao, entrada.versoesBanco[id]);
+      if (motivo) bloquear(id, motivo);
     }
 
     let mudou = true;
@@ -294,6 +339,7 @@
     ordemDaTela,
     resolver,
     resolverEGuardar,
-    versaoCabe
+    versaoCabe,
+    motivoVersaoBanco
   });
 })(/** @type {any} */ (typeof globalThis !== 'undefined' ? globalThis : window));

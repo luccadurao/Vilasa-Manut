@@ -24,7 +24,8 @@
  * @property {string} rotulo
  * @property {string} icone
  * @property {number} ordem
- * @property {string} permissao
+ * @property {string} permissao permissão que abre a tela ('' só em tela de operador)
+ * @property {boolean} [operador] tela só do operador da plataforma (só no núcleo; sem permissão de cargo)
  * @property {string} abrir
  * @property {string[]} [abrirArgs]
  * @property {string} titulo_relatorio
@@ -173,6 +174,7 @@
  * @property {string[]} [ativos]
  * @property {boolean} [todos]
  * @property {string[] | null} [permissoes]
+ * @property {Record<string, string>} [versoesBanco] versão de cada módulo no banco (meu_perfil, 0012)
  */
 
 /**
@@ -259,6 +261,7 @@
  * @property {string} icone
  * @property {number} ordem
  * @property {string} permissao
+ * @property {boolean} [operador]
  * @property {string} abrir
  * @property {string[]} [abrirArgs]
  * @property {string} titulo_relatorio
@@ -282,6 +285,7 @@
  * @property {any[] | null} modulos
  * @property {string[] | null} permissoes
  * @property {string | null} versao_minima_app
+ * @property {boolean} [operador_plataforma] operador da plataforma (plataforma_usuarios, 0012)
  * @property {Record<string, any>} flags
  * @property {string} gerado_em
  */
