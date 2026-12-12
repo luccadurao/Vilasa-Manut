@@ -28,7 +28,13 @@ para copiar o estilo (cabeçalho, blocos `DO $$`, registro no fim).
    - função `SECURITY DEFINER`: `SET search_path = ''`, nomes com schema,
      `PERFORM app.exigir('<modulo>.<acao>');` no início, `REVOKE ALL ... FROM
      PUBLIC, anon` e `GRANT EXECUTE ... TO authenticated`.
-4. **Registro** no fim do arquivo, como nas anteriores:
+4. **Assinaturas e registro.** Logo antes do registro, cole o bloco gerado por
+   `node scripts/gerar-catalogo-sql.js --checksums NNNN` (md5 do conteúdo de cada
+   migração anterior; o validador confere). Se mudou permissão ou a versão
+   `major.minor` de um manifesto, cole também o bloco do catálogo
+   (`node scripts/gerar-catalogo-sql.js`). Migração própria de um módulo usa
+   `escopo = 'modulo'` e o `modulo_id` dele (a 0012 recusa um sem o outro).
+   Registro no fim do arquivo, como nas anteriores:
    `INSERT INTO public.migracoes_aplicadas (escopo, modulo_id, arquivo, checksum, aplicado_por) VALUES (...) ON CONFLICT (escopo, arquivo) DO NOTHING;`
 5. **Reversão** em `banco/migracoes/reverter/NNNN_<assunto>_reverter.sql`:
    desfaz só o que este arquivo criou, também idempotente, e apaga a linha de

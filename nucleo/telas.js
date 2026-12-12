@@ -58,6 +58,7 @@
           icone: tela.icone,
           ordem: Number(tela.ordem) || 0,
           permissao: tela.permissao,
+          operador: tela.operador === true && manifesto.id === 'nucleo',
           abrir: tela.abrir,
           abrirArgs: tela.abrirArgs,
           titulo_relatorio: tela.titulo_relatorio,
@@ -230,7 +231,7 @@
       botao.append(icone, texto);
       const visivel = !idsBloqueados().has(tela.moduloId) && (typeof root.podeVerAba === 'function'
         ? root.podeVerAba(tela.id)
-        : pode(tela.permissao, root.usuarioLogado));
+        : N.podeVerTela(tela.id, root.usuarioLogado));
       if (!visivel) botao.classList.add('hidden');
       nav.appendChild(botao);
     }
@@ -312,7 +313,7 @@
       if (bloqueados.has(tela.moduloId)) continue;
       const visivel = typeof root.podeVerAba === 'function'
         ? root.podeVerAba(tela.id)
-        : pode(tela.permissao, root.usuarioLogado);
+        : N.podeVerTela(tela.id, root.usuarioLogado);
       if (visivel) return tela.id;
     }
     return null;

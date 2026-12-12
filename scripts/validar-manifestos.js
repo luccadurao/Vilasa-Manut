@@ -118,7 +118,15 @@ function validarRegistros(lista, opcoes) {
       }
       if (telas.has(tela.id)) erros.push(`Id de tela repetido: ${tela.id}.`);
       telas.add(tela.id);
+      // Tela do operador da plataforma: só no núcleo, e sem permissão de cargo.
+      if (tela.operador !== undefined) {
+        if (tela.operador !== true) erros.push(`${onde}: tela "${tela.id}": operador só aceita true.`);
+        else if (manifesto.id !== 'nucleo') erros.push(`${onde}: tela "${tela.id}": só o núcleo tem tela de operador.`);
+        else if (tela.permissao !== '') erros.push(`${onde}: tela "${tela.id}" de operador deve ter permissao vazia.`);
+      }
+      const operador = tela.operador === true && manifesto.id === 'nucleo';
       for (const campo of ['rotulo', 'icone', 'permissao', 'abrir', 'titulo_relatorio']) {
+        if (campo === 'permissao' && operador) continue;
         if (typeof tela[campo] !== 'string' || !tela[campo]) erros.push(`${onde}: tela "${tela.id}" sem ${campo}.`);
       }
       if (typeof tela.ordem !== 'number') erros.push(`${onde}: tela "${tela.id}" sem ordem numérica.`);

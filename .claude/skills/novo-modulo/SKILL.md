@@ -67,6 +67,14 @@ módulo que depende de outro.
    Cada tabela nova com `empresa_id` ganha a política `isolamento` na mesma
    migração: `SELECT app.isolar_tabela('public.<tabela>', '<id>')`. Assim
    os dados somem quando a empresa desliga o módulo e voltam ao religar.
+   A migração também traz o bloco de assinaturas
+   (`node scripts/gerar-catalogo-sql.js --checksums NNNN`). O catálogo grava a
+   versão `major.minor.0` do manifesto em `modulos.versao_atual`; o app não
+   carrega o módulo se o `major.minor` do manifesto for mais novo que o do
+   banco. Subiu o `minor`? Migração nova com o bloco do catálogo. Só correção
+   de tela? Suba só o último número.
+   Ligar o módulo para a empresa é com o operador da plataforma, na tela
+   "Módulos" (`plataforma_definir_modulo`).
 6. Testes em `test/`: o manifesto valida, o resolver aceita e recusa conforme
    as dependências, e cada cargo vê o que deve (siga `test/paridade.test.js`).
 7. Suba `nucleo/versao.js`.

@@ -21,7 +21,8 @@ já existe), comentários, mensagens de commit, títulos e textos de PR, telas.
 - `nucleo/` — núcleo da plataforma: registro de módulos, contrato, permissões,
   carregador, QR, cadastro de ativos. `nucleo/tipos.js` define o contrato (JSDoc).
   O núcleo é dividido em partes (`base`, `resolver`, `permissoes`, `sessao`,
-  `telas`, `marca`, `carregador`, `termos`, `formatar`, `cadastros`, `servicos`), carregadas nessa ordem antes de
+  `telas`, `marca`, `carregador`, `termos`, `formatar`, `cadastros`, `servicos`,
+  `modulos`), carregadas nessa ordem antes de
   `nucleo/nucleo.js`, que monta o `Plataforma`. As partes conversam por um objeto
   interno que some do `window` no fim; parte nova entra na lista de
   `scripts/carregar-sandbox.js`, no `index.html`, no `qr.html` e no `sw.js`.
@@ -119,7 +120,19 @@ já existe), comentários, mensagens de commit, títulos e textos de PR, telas.
      (`app.empresa_atual`, `app.perfil_atual`, `app.cargos`, `app.pode`,
      `app.modulo_ativo`, `app.pode_anexo`), e as internas sem grant ao app
      (`app.proximo_numero`, `app.notificar`, `app.modulo_ativo_na`,
-     `app.isolar_tabela`).
+     `app.isolar_tabela`, `app.eh_operador`).
+     As RPCs `plataforma_*` (ligar e desligar módulo, 0012) chamam
+     `app.exigir_operador()` em vez de `exigir`: são do operador da plataforma
+     (`plataforma_usuarios`, quem administra o produto), não de cargo da empresa;
+   - toda migração a partir da 0012 traz o bloco de assinaturas
+     (`node scripts/gerar-catalogo-sql.js --checksums NNNN`, md5 do conteúdo das
+     anteriores; o validador confere). Migração aplicada e editada depois faz a
+     próxima parar. Migração própria de módulo registra `escopo='modulo'` com o
+     `modulo_id`;
+   - a versão de cada módulo no banco (`modulos.versao_atual`) vem do bloco de
+     catálogo (`major.minor.0`). O app não carrega módulo com `major.minor` mais
+     novo que o do banco: subir o `minor` do manifesto pede migração com bloco
+     de catálogo novo; correção só de tela sobe só o último número.
      Anexo de módulo exige `nucleo.anexos.*` e `<modulo>.ver` (`app.pode_anexo`):
      módulo que consome `nucleo.anexos` declara `<id>.ver`.
 5. **Permissões vêm do manifesto.** Não teste cargo pelo nome no código

@@ -14,6 +14,7 @@
 #      que só valem logo depois da própria migração);
 #   3. simula login (JWT, papel authenticated) e confere uma permissão
 #      liberada, a idempotência da chamada, uma negada (VM403) e o anon barrado;
+#   3b-3f. cenários de cada migração (empresas, módulos, operador);
 #   4. reverte a última migração duas vezes, confere a reversão
 #      (banco/docs/reverter_NNNN.sql), reaplica duas vezes e testa.
 #
@@ -1019,6 +1020,129 @@ END $$;
 RESET ROLE;
 ROLLBACK;
 SQL
+fi
+
+# Ciclo de vida dos módulos (0012): só o operador da plataforma liga e
+# desliga, com dependência conferida na hora e histórico; o admin da empresa
+# é recusado; meu_perfil traz a versão do banco; assinatura adulterada para a
+# migração. Tudo numa transação desfeita.
+if [ -n "$(sql -tA -c "SELECT to_regprocedure('public.plataforma_definir_modulo(text, boolean, jsonb)')")" ]; then
+etapa "3f. ciclo dos módulos: operador liga e desliga, admin da empresa recusado, versão no perfil, assinatura adulterada"
+sql <<'SQL'
+\set ON_ERROR_STOP 1
+BEGIN;
+-- Operador fictício, com perfil na empresa 1 (cargo sem permissão nenhuma).
+INSERT INTO auth.users (id) VALUES ('55555555-5555-4555-8555-555555555555') ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.perfis_usuarios (id, matricula, nome, senha_acesso, cargos_lista, obras_permitidas, ativo, auth_user_id, empresa_id)
+VALUES ('f5f5f5f5-f5f5-4f5f-8f5f-f5f5f5f5f5f5', 'OPER-FICT', 'OPERADOR FICTICIO', 'ficticia-nao-e-senha', '["encarregado"]', '[]', true,
+        '55555555-5555-4555-8555-555555555555', '00000000-0000-0000-0000-000000000001');
+INSERT INTO public.plataforma_usuarios (auth_user_id, papel) VALUES ('55555555-5555-4555-8555-555555555555', 'operador');
+
+-- Admin da empresa: não lista, não liga, não desliga, não grava direto.
+SELECT set_config('request.jwt.claim.sub', '33333333-3333-4333-8333-333333333333', true);
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE p jsonb;
+BEGIN
+  p := public.meu_perfil();
+  IF (p ->> 'operador_plataforma')::boolean IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'admin da empresa saiu como operador: %', p ->> 'operador_plataforma';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p -> 'modulos') m
+                 WHERE m ->> 'id' = 'diesel' AND m ->> 'versao_banco' ~ '^\d+\.\d+\.\d+$') THEN
+    RAISE EXCEPTION 'meu_perfil sem versao_banco: %', p -> 'modulos';
+  END IF;
+  BEGIN
+    PERFORM public.plataforma_modulos();
+    RAISE EXCEPTION 'admin da empresa listou o ciclo dos módulos';
+  EXCEPTION WHEN SQLSTATE 'VM403' THEN NULL;
+  END;
+  BEGIN
+    PERFORM public.plataforma_definir_modulo('diesel', false);
+    RAISE EXCEPTION 'admin da empresa desligou módulo';
+  EXCEPTION WHEN SQLSTATE 'VM403' THEN NULL;
+  END;
+  BEGIN
+    UPDATE public.empresa_modulos SET ativo = false WHERE modulo_id = 'diesel';
+    RAISE EXCEPTION 'admin da empresa gravou direto em empresa_modulos';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
+RESET ROLE;
+
+-- Operador: lista, desliga, recusa dependência e obrigatório, religa, ajusta config.
+SELECT set_config('request.jwt.claim.sub', '55555555-5555-4555-8555-555555555555', true);
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE p jsonb; r jsonb;
+BEGIN
+  p := public.meu_perfil();
+  IF NOT (p ->> 'operador_plataforma')::boolean THEN
+    RAISE EXCEPTION 'operador não saiu como operador';
+  END IF;
+  r := public.plataforma_modulos();
+  IF jsonb_array_length(r -> 'modulos') < 8 THEN
+    RAISE EXCEPTION 'plataforma_modulos não listou o catálogo: %', r -> 'modulos';
+  END IF;
+
+  BEGIN
+    PERFORM public.plataforma_definir_modulo('frota', false);
+    RAISE EXCEPTION 'desligou a Frota com o Diesel e as Preventivas ligados';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF SQLERRM NOT LIKE '%dependem dele%' THEN RAISE; END IF;
+  END;
+  BEGIN
+    PERFORM public.plataforma_definir_modulo('admin', false);
+    RAISE EXCEPTION 'desligou módulo obrigatório';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF SQLERRM NOT LIKE '%obrigatório%' THEN RAISE; END IF;
+  END;
+  BEGIN
+    PERFORM public.plataforma_definir_modulo('inexistente', true);
+    RAISE EXCEPTION 'ligou módulo fora do catálogo';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF SQLERRM NOT LIKE 'MODULO_DESCONHECIDO%' THEN RAISE; END IF;
+  END;
+  BEGIN
+    PERFORM public.plataforma_definir_modulo('frota', true, '{"limite": {"x": 1}}');
+    RAISE EXCEPTION 'aceitou config com valor composto';
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN
+    IF SQLERRM NOT LIKE 'CONFIG_INVALIDA%' THEN RAISE; END IF;
+  END;
+
+  r := public.plataforma_definir_modulo('diesel', false);
+  IF (r ->> 'ativo')::boolean THEN RAISE EXCEPTION 'diesel não desligou: %', r; END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(public.meu_perfil() -> 'modulos') m WHERE m ->> 'id' = 'diesel') THEN
+    RAISE EXCEPTION 'diesel desligado continuou no meu_perfil';
+  END IF;
+  r := public.plataforma_definir_modulo('diesel', true);
+  IF NOT (r ->> 'ativo')::boolean THEN RAISE EXCEPTION 'diesel não religou: %', r; END IF;
+
+  r := public.plataforma_definir_modulo('frota', true, '{"limite_km_dia": 150}');
+  IF (r -> 'config' ->> 'limite_km_dia')::int <> 150 THEN RAISE EXCEPTION 'config não gravou: %', r; END IF;
+
+  r := public.plataforma_modulos();
+  IF (SELECT count(*) FROM jsonb_array_elements(r -> 'historico') h
+      WHERE h ->> 'modulo' = 'diesel' AND h ->> 'por' = 'OPERADOR FICTICIO') < 2 THEN
+    RAISE EXCEPTION 'histórico sem o desliga/religa do operador: %', r -> 'historico';
+  END IF;
+END $$;
+RESET ROLE;
+ROLLBACK;
+SQL
+
+# Assinatura adulterada: a 0012 para e diz qual migração mudou.
+m12="$(ls "$raiz"/banco/migracoes/0012_*.sql)"
+if saida="$({ echo "UPDATE public.migracoes_aplicadas SET checksum = md5('adulterado') WHERE arquivo LIKE '0005\_%';"; cat "$m12"; } | sql -1 2>&1)"; then
+  echo "a 0012 aceitou uma migração com assinatura adulterada" >&2
+  exit 1
+fi
+if ! grep -q "0005_offline_qr.sql mudou depois de aplicada" <<<"$saida"; then
+  echo "a 0012 parou, mas sem dizer qual migração mudou:" >&2
+  echo "$saida" >&2
+  exit 1
+fi
+echo "   assinatura adulterada: recusada"
 fi
 
 ultima="${migracoes[${#migracoes[@]}-1]}"

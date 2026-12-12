@@ -138,6 +138,12 @@
    * @param {any} [usuario]
    */
   function podeVerTela(abaId, usuario) {
+    // Tela do operador da plataforma (só no núcleo): não é permissão de cargo.
+    const telaOperador = telasDe(manifestosUsados()).find((/** @type {any} */ t) => t.id === abaId && t.operador === true);
+    if (telaOperador) {
+      const pessoa = usuario === undefined ? root.usuarioLogado : usuario;
+      return !!(pessoa && pessoa.operador_plataforma === true);
+    }
     const id = traduzirAba(abaId);
     if (!id) return false;
     return pode(id, usuario);
