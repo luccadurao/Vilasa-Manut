@@ -53,6 +53,10 @@ admin, endereço do site. Criar projeto Supabase tem custo mensal: diga isso.
 6. Conferir: login só com usuário e senha, abas visíveis conforme os módulos,
    QR de um ativo de teste, um lançamento offline.
 
+Ordem de deploy em qualquer cliente: primeiro a migração (com o bloco de
+catálogo, se o `major.minor` de um manifesto subiu), depois o merge do front.
+Front com módulo mais novo que o banco não carrega esse módulo.
+
 ## 4. Registre
 
 Crie `docs/clientes/<codigo>.md` com: data, projeto Supabase (ref, sem chaves),

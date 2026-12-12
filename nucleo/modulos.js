@@ -91,13 +91,15 @@
     return v;
   }
 
-  /** Motivo de bloqueio de cada módulo na última resolução. */
+  /** Motivo de bloqueio de cada módulo: resolvedor e falha de carga. */
   function bloqueios() {
     /** @type {Record<string, string>} */
     const b = {};
-    const r = N.estado && N.estado.resolucaoGuardada;
-    for (const item of (r && Array.isArray(r.bloqueados) ? r.bloqueados : [])) {
-      if (item && item.id && !b[item.id]) b[item.id] = String(item.motivo || '');
+    const e = N.estado || {};
+    for (const r of [e.resolucaoGuardada, e.resultadoCarga]) {
+      for (const item of (r && Array.isArray(r.bloqueados) ? r.bloqueados : [])) {
+        if (item && item.id && !b[item.id]) b[item.id] = String(item.motivo || '');
+      }
     }
     return b;
   }
@@ -239,7 +241,11 @@
   async function aplicarNaSessao() {
     const perfil = await rpc('meu_perfil');
     if (perfil && typeof root.guardarPerfilNaSessao === 'function') root.guardarPerfilNaSessao(perfil);
-    if (root.location && typeof root.location.reload === 'function') root.location.reload();
+    if (root.location && typeof root.location.reload === 'function') {
+      root.location.reload();
+      return true;
+    }
+    return false;
   }
 
   /**
@@ -262,12 +268,14 @@
       await rpc('plataforma_definir_modulo', { p_modulo: m.id, p_ativo: ligar });
       estado.mensagem = `${nome} ${ligar ? 'ligado' : 'desligado'}. Recarregando…`;
       desenhar();
-      await aplicarNaSessao();
+      // Recarga pedida: a página vai sumir, não redesenha.
+      if (await aplicarNaSessao()) return;
+      estado.ocupado = false;
+      desenhar();
     } catch (e) {
+      estado.ocupado = false;
       estado.mensagem = /** @type {Error} */ (e).message || String(e);
       desenhar();
-    } finally {
-      estado.ocupado = false;
     }
   }
 

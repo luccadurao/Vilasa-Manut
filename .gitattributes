@@ -1,0 +1,2 @@
+# Migrações sempre em LF: a assinatura (md5 do conteúdo) não pode mudar com o checkout.
+*.sql text eol=lf

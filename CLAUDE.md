@@ -21,7 +21,8 @@ já existe), comentários, mensagens de commit, títulos e textos de PR, telas.
 - `nucleo/` — núcleo da plataforma: registro de módulos, contrato, permissões,
   carregador, QR, cadastro de ativos. `nucleo/tipos.js` define o contrato (JSDoc).
   O núcleo é dividido em partes (`base`, `resolver`, `permissoes`, `sessao`,
-  `telas`, `marca`, `carregador`, `termos`, `formatar`, `cadastros`, `servicos`), carregadas nessa ordem antes de
+  `telas`, `marca`, `carregador`, `termos`, `formatar`, `cadastros`, `servicos`,
+  `modulos`), carregadas nessa ordem antes de
   `nucleo/nucleo.js`, que monta o `Plataforma`. As partes conversam por um objeto
   interno que some do `window` no fim; parte nova entra na lista de
   `scripts/carregar-sandbox.js`, no `index.html`, no `qr.html` e no `sw.js`.

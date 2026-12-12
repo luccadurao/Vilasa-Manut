@@ -103,6 +103,11 @@ test('migração editada depois de aplicada é recusada pelo validador', () => {
     const erros = conferirChecksums(tmp);
     assert.equal(erros.length, 1);
     assert.match(erros[0], /0012_ciclo_modulos\.sql não bate com as migrações anteriores/);
+    // Checkout com CRLF não muda a assinatura.
+    const f = path.join(destino, '0004_locais_ativos.sql');
+    const md5Lf = md5DaMigracao(tmp, '0004_locais_ativos.sql');
+    fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/\n/g, '\r\n'));
+    assert.equal(md5DaMigracao(tmp, '0004_locais_ativos.sql'), md5Lf);
     // Migração nova sem o bloco também é recusada.
     fs.writeFileSync(path.join(destino, '0099_teste.sql'), 'SELECT 1;\n');
     assert.ok(conferirChecksums(tmp).some((e) => /0099_teste\.sql não tem o bloco/.test(e)));

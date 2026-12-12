@@ -45,6 +45,52 @@ DO $$ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
+-- 0. Assinaturas das migrações anteriores (antes de qualquer mudança: se o
+--    banco divergir do repositório, a migração para sem criar nada).
+-- ---------------------------------------------------------------------------
+-- <<checksums>>
+-- Gerado por scripts/gerar-catalogo-sql.js --checksums. Não edite à mão.
+-- Assinatura (md5 do conteúdo) de cada migração anterior a esta.
+DO $checksums$
+DECLARE
+  r record;
+  v_atual text;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+    ('0000_base_producao_2026-11-24.sql', '7275b3221553b92529b6cab2843a6105'),
+    ('0001_seguranca_minima.sql', '325e53f8464d149c3308ad0b6792bec3'),
+    ('0002_plataforma_empresas_modulos.sql', 'f09ed61f908783f73874e9ead5361559'),
+    ('0003_empresa_id_em_tudo.sql', 'baf7b777a7c1a69f10ab72641d3bb112'),
+    ('0004_locais_ativos.sql', '830df5ef5ab8c76d98032c07bda94325'),
+    ('0005_offline_qr.sql', 'e5304d06e73ac750445a3ca2ca70c66f'),
+    ('0006_nome_neutro.sql', '7143ff901f7dfc4a8ac178c6b308d99b'),
+    ('0007_permissoes_sem_cargo.sql', '2dd543eb8747c9c4c3bc8642ff4e408f'),
+    ('0008_base_comum.sql', 'af2e0d2857992a8f2c536820c9c0a012'),
+    ('0009_login_sem_codigo.sql', '8d26c7fb69073715bd80130533c92e34'),
+    ('0010_servicos_nucleo.sql', 'fe19b00c5fe9175db7f4507fcc603ffd'),
+    ('0011_isolamento.sql', 'b9f208e1f628bfdeba63ce3feae92073')
+  ) AS v(arquivo, md5) LOOP
+    SELECT ma.checksum INTO v_atual FROM public.migracoes_aplicadas ma WHERE ma.arquivo = r.arquivo LIMIT 1;
+    IF NOT FOUND THEN
+      IF left(r.arquivo, 5) IN ('0000_', '0001_') THEN
+        INSERT INTO public.migracoes_aplicadas (escopo, modulo_id, arquivo, checksum, aplicado_por)
+        VALUES ('plataforma', NULL, r.arquivo, r.md5, 'registro retroativo')
+        ON CONFLICT (escopo, arquivo) DO NOTHING;
+      ELSE
+        RAISE EXCEPTION 'A migração % não está registrada em migracoes_aplicadas: aplique as migrações em ordem.', r.arquivo;
+      END IF;
+    ELSIF v_atual IS NULL OR v_atual = md5(r.arquivo) THEN
+      UPDATE public.migracoes_aplicadas SET checksum = r.md5 WHERE arquivo = r.arquivo;
+    ELSIF v_atual <> r.md5 THEN
+      RAISE EXCEPTION 'A migração % mudou depois de aplicada (assinatura no banco %, no arquivo %). Correção é migração nova, nunca editar a aplicada.',
+        r.arquivo, v_atual, r.md5;
+    END IF;
+  END LOOP;
+END
+$checksums$;
+-- <<fim-checksums>>
+
+-- ---------------------------------------------------------------------------
 -- 1. Operador da plataforma.
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION app.eh_operador()
@@ -196,6 +242,8 @@ BEGIN
   -- Dependência e módulo obrigatório: o gatilho é adiado para o commit; aqui
   -- ele roda já, para o erro voltar nesta chamada.
   SET CONSTRAINTS public.empresa_modulos_validar IMMEDIATE;
+  -- Volta ao modo adiado para o resto da transação de quem chamou.
+  SET CONSTRAINTS public.empresa_modulos_validar DEFERRED;
 
   RETURN jsonb_build_object(
     'modulo', v_linha.modulo_id, 'ativo', v_linha.ativo, 'config', v_linha.config,
@@ -268,51 +316,6 @@ DO $$ BEGIN
       CHECK ((escopo = 'modulo') = (modulo_id IS NOT NULL));
   END IF;
 END $$;
-
--- ---------------------------------------------------------------------------
--- 5. Assinaturas das migrações anteriores.
--- ---------------------------------------------------------------------------
--- <<checksums>>
--- Gerado por scripts/gerar-catalogo-sql.js --checksums. Não edite à mão.
--- Assinatura (md5 do conteúdo) de cada migração anterior a esta.
-DO $checksums$
-DECLARE
-  r record;
-  v_atual text;
-BEGIN
-  FOR r IN SELECT * FROM (VALUES
-    ('0000_base_producao_2026-11-24.sql', '7275b3221553b92529b6cab2843a6105'),
-    ('0001_seguranca_minima.sql', '325e53f8464d149c3308ad0b6792bec3'),
-    ('0002_plataforma_empresas_modulos.sql', 'f09ed61f908783f73874e9ead5361559'),
-    ('0003_empresa_id_em_tudo.sql', 'baf7b777a7c1a69f10ab72641d3bb112'),
-    ('0004_locais_ativos.sql', '830df5ef5ab8c76d98032c07bda94325'),
-    ('0005_offline_qr.sql', 'e5304d06e73ac750445a3ca2ca70c66f'),
-    ('0006_nome_neutro.sql', '7143ff901f7dfc4a8ac178c6b308d99b'),
-    ('0007_permissoes_sem_cargo.sql', '2dd543eb8747c9c4c3bc8642ff4e408f'),
-    ('0008_base_comum.sql', 'af2e0d2857992a8f2c536820c9c0a012'),
-    ('0009_login_sem_codigo.sql', '8d26c7fb69073715bd80130533c92e34'),
-    ('0010_servicos_nucleo.sql', 'fe19b00c5fe9175db7f4507fcc603ffd'),
-    ('0011_isolamento.sql', 'b9f208e1f628bfdeba63ce3feae92073')
-  ) AS v(arquivo, md5) LOOP
-    SELECT ma.checksum INTO v_atual FROM public.migracoes_aplicadas ma WHERE ma.arquivo = r.arquivo LIMIT 1;
-    IF NOT FOUND THEN
-      IF left(r.arquivo, 5) IN ('0000_', '0001_') THEN
-        INSERT INTO public.migracoes_aplicadas (escopo, modulo_id, arquivo, checksum, aplicado_por)
-        VALUES ('plataforma', NULL, r.arquivo, r.md5, 'registro retroativo')
-        ON CONFLICT (escopo, arquivo) DO NOTHING;
-      ELSE
-        RAISE EXCEPTION 'A migração % não está registrada em migracoes_aplicadas: aplique as migrações em ordem.', r.arquivo;
-      END IF;
-    ELSIF v_atual IS NULL OR v_atual = md5(r.arquivo) THEN
-      UPDATE public.migracoes_aplicadas SET checksum = r.md5 WHERE arquivo = r.arquivo;
-    ELSIF v_atual <> r.md5 THEN
-      RAISE EXCEPTION 'A migração % mudou depois de aplicada (assinatura no banco %, no arquivo %). Correção é migração nova, nunca editar a aplicada.',
-        r.arquivo, v_atual, r.md5;
-    END IF;
-  END LOOP;
-END
-$checksums$;
--- <<fim-checksums>>
 
 -- ---------------------------------------------------------------------------
 -- Registro e conferência final.

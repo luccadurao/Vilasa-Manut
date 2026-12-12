@@ -170,13 +170,15 @@ function arquivosDeMigracao(raiz) {
 }
 
 /**
- * md5 do conteúdo do arquivo (bytes como estão no repositório).
+ * md5 do conteúdo do arquivo (texto em UTF-8, com quebras de linha LF).
  * @param {string} raiz
  * @param {string} nome
  * @returns {string}
  */
 function md5DaMigracao(raiz, nome) {
-  return crypto.createHash('md5').update(fs.readFileSync(path.join(raiz, 'banco', 'migracoes', nome))).digest('hex');
+  // Quebra de linha normalizada: um checkout com CRLF dá a mesma assinatura.
+  const texto = fs.readFileSync(path.join(raiz, 'banco', 'migracoes', nome), 'utf8').replace(/\r\n/g, '\n');
+  return crypto.createHash('md5').update(texto, 'utf8').digest('hex');
 }
 
 /**
